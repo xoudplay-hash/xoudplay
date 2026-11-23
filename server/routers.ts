@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, asc, desc, eq, gte, like, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, like, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   comments, conversations, favorites, follows, listings, messages, notifications,
@@ -92,14 +92,14 @@ export const appRouter = router({
     }),
     setStatus: protectedProcedure.input(z.object({ id: z.number().int().positive(), status: z.enum(["published", "paused", "sold"]) })).mutation(async ({ input, ctx }) => {
       const db = await requireDb();
-      const updated = await db.update(listings).set({ status: input.status }).where(and(eq(listings.id, input.id), eq(listings.sellerId, ctx.user.id)));
-      if (!updated[0].affectedRows) throw new TRPCError({ code: "NOT_FOUND", message: "Anúncio não encontrado ou sem permissão" });
+      const updated = await db.update(listings).set({ status: input.status }).where(and(eq(listings.id, input.id), eq(listings.sellerId, ctx.user.id))).returning({ id: listings.id });
+      if (!updated.length) throw new TRPCError({ code: "NOT_FOUND", message: "Anúncio não encontrado ou sem permissão" });
       return { success: true };
     }),
     remove: protectedProcedure.input(idInput).mutation(async ({ input, ctx }) => {
       const db = await requireDb();
-      const removed = await db.delete(listings).where(and(eq(listings.id, input.id), eq(listings.sellerId, ctx.user.id)));
-      if (!removed[0].affectedRows) throw new TRPCError({ code: "NOT_FOUND", message: "Anúncio não encontrado ou sem permissão" });
+      const removed = await db.delete(listings).where(and(eq(listings.id, input.id), eq(listings.sellerId, ctx.user.id))).returning({ id: listings.id });
+      if (!removed.length) throw new TRPCError({ code: "NOT_FOUND", message: "Anúncio não encontrado ou sem permissão" });
       return { success: true };
     }),
     create: protectedProcedure.input(z.object({
@@ -126,8 +126,8 @@ export const appRouter = router({
         invoice: input.invoice,
         coverImageUrl: input.coverImageUrl ?? null,
         status: "published",
-      });
-      const id = Number(inserted[0].insertId);
+      }).returning({ id: listings.id });
+      const id = Number(inserted[0].id);
       await awardXp(ctx.user.id, "listing_created", 40);
       return { id };
     }),
@@ -169,9 +169,9 @@ export const appRouter = router({
     }),
     create: protectedProcedure.input(z.object({ category: z.string().min(2).max(64), content: z.string().trim().min(3).max(5000) })).mutation(async ({ input, ctx }) => {
       const db = await requireDb();
-      const inserted = await db.insert(posts).values({ authorId: ctx.user.id, category: input.category, content: input.content, status: "published" });
+      const inserted = await db.insert(posts).values({ authorId: ctx.user.id, category: input.category, content: input.content, status: "published" }).returning({ id: posts.id });
       await awardXp(ctx.user.id, "post_created", 20);
-      return { id: Number(inserted[0].insertId) };
+      return { id: Number(inserted[0].id) };
     }),
     toggleLike: protectedProcedure.input(idInput).mutation(async ({ input, ctx }) => {
       const db = await requireDb();
@@ -242,15 +242,15 @@ export const appRouter = router({
       const db = await requireDb();
       const conversation = await db.select().from(conversations).where(and(eq(conversations.id, input.id), or(eq(conversations.buyerId, ctx.user.id), eq(conversations.sellerId, ctx.user.id)))).limit(1);
       if (!conversation[0]) throw new TRPCError({ code: "NOT_FOUND", message: "Conversa não encontrada" });
-      await db.update(messages).set({ readAt: new Date() }).where(and(eq(messages.conversationId, input.id), sql`${messages.senderId} <> ${ctx.user.id}`));
+      await db.update(messages).set({ readAt: new Date() }).where(and(eq(messages.conversationId, input.id), sql`${messages.senderId} <> ${ctx.user.id}`, isNull(messages.readAt)));
       return db.select({ message: messages, sender: users }).from(messages).leftJoin(users, eq(users.id, messages.senderId)).where(eq(messages.conversationId, input.id)).orderBy(asc(messages.createdAt));
     }),
     start: protectedProcedure.input(z.object({ sellerId: z.number().int().positive(), listingId: z.number().int().positive().optional() })).mutation(async ({ input, ctx }) => {
       const db = await requireDb();
       const existing = await db.select().from(conversations).where(and(eq(conversations.buyerId, ctx.user.id), eq(conversations.sellerId, input.sellerId), input.listingId ? eq(conversations.listingId, input.listingId) : sql`1 = 1`)).limit(1);
       if (existing[0]) return { id: existing[0].id };
-      const inserted = await db.insert(conversations).values({ buyerId: ctx.user.id, sellerId: input.sellerId, listingId: input.listingId ?? null });
-      return { id: Number(inserted[0].insertId) };
+      const inserted = await db.insert(conversations).values({ buyerId: ctx.user.id, sellerId: input.sellerId, listingId: input.listingId ?? null }).returning({ id: conversations.id });
+      return { id: Number(inserted[0].id) };
     }),
     send: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), body: z.string().trim().min(1).max(4000) })).mutation(async ({ input, ctx }) => {
       const db = await requireDb();

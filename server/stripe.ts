@@ -131,8 +131,8 @@ export async function handleStripeWebhook(req: Request, res: Response) {
     const planId = Number(object.metadata?.plan_id);
     const status = mapSubscriptionStatus(object.status);
     const periodEnd = object.current_period_end ? new Date(Number(object.current_period_end) * 1000) : null;
-    const updated = await db.update(subscriptions).set({ status, providerCustomerId: object.customer || null, currentPeriodEnd: periodEnd, canceledAt: status === "canceled" ? new Date() : null }).where(object.id ? eq(subscriptions.providerSubscriptionId, object.id) : and(eq(subscriptions.userId, userId), eq(subscriptions.planId, planId)));
-    if (!updated[0].affectedRows && userId && planId && object.id) {
+    const updated = await db.update(subscriptions).set({ status, providerCustomerId: object.customer || null, currentPeriodEnd: periodEnd, canceledAt: status === "canceled" ? new Date() : null }).where(object.id ? eq(subscriptions.providerSubscriptionId, object.id) : and(eq(subscriptions.userId, userId), eq(subscriptions.planId, planId))).returning({ id: subscriptions.id });
+    if (!updated.length && userId && planId && object.id) {
       await db.insert(subscriptions).values({ userId, planId, status, providerCustomerId: object.customer || null, providerSubscriptionId: object.id, startedAt: new Date(), currentPeriodEnd: periodEnd });
     }
   }

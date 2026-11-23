@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import {
   ArrowRight, Bell, Bookmark, Box, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, CircleUserRound, Clock3,
@@ -8,7 +8,7 @@ import {
   WalletCards, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { startLogin } from "@/const";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { trpc } from "@/lib/trpc";
 
 const marketCategories = ["Todas", "PC Gamer", "Placas de vídeo", "Processadores", "Memória RAM", "SSD e HD", "Consoles", "Controles", "Monitores", "Periféricos", "Acessórios", "Cadeiras gamer", "Colecionáveis"];
@@ -60,13 +60,64 @@ function AuthGate({ title = "Entre no XOUD PLAY", body = "Crie sua identidade ga
 export function LoginView() {
   const auth = trpc.auth.me.useQuery();
   const [showAccess, setShowAccess] = useState(false);
-  if (auth.data) return <div className="login-page"><div className="login-shell"><Brand /><div className="login-success"><CheckCircle2 size={32} /><h1>Você já está conectado.</h1><p>Seu XOUD ID está ativo nesta sessão. Volte para continuar sua jornada gamer.</p><Button onClick={() => window.location.href = "/"}>Entrar no XOUD PLAY <ArrowRight size={16} /></Button></div></div></div>;
-  return <div className="login-page"><div className="login-visual"><div className="login-visual-grid" /><Brand /><span className="login-kicker"><Sparkles size={14} /> sua identidade gamer</span><h1>Jogue.<br /><span>Conecte.</span><br />Evolua.</h1><p>Um espaço para encontrar seu próximo upgrade, mostrar seu setup e construir reputação com quem joga de verdade.</p><div className="login-proof"><span><ShieldCheck size={15} /> Sessão segura</span><span><Users size={15} /> Comunidade real</span></div></div><div className="login-panel"><div className="login-panel-inner"><div className="login-mobile-brand"><Brand /></div><span className="section-kicker">XOUD ID</span><h2>Entre no seu universo.</h2><p className="login-intro">Use sua conta Manus para acessar o XOUD PLAY com uma sessão segura e sem senha armazenada nesta aplicação.</p><div className="login-provider-card"><div className="provider-icon"><LockKeyhole size={19} /></div><div><strong>Acesso protegido por Manus</strong><span>Autenticação OAuth real, com retorno seguro ao XOUD PLAY.</span></div></div><Button className="login-primary" onClick={() => startLogin()}><Rocket size={17} /> Continuar com XOUD ID <ArrowRight size={16} /></Button><div className="login-divider"><span>ou</span></div><button className="login-secondary" onClick={() => setShowAccess(current => !current)}>{showAccess ? "Ocultar detalhes de acesso" : "Como funciona o acesso?"} <ChevronDown size={15} /></button>{showAccess && <div className="login-helper"><strong>Sem senha local e sem atalhos.</strong><p>O provedor confirma sua identidade, e o XOUD PLAY cria ou atualiza seu perfil gamer no backend. Recuperação de conta e confirmação de e-mail seguem as políticas da conta Manus.</p></div>}<p className="login-legal">Ao continuar, você concorda com os termos de uso do XOUD PLAY. Seus dados de sessão são tratados com segurança e nunca exibimos sua senha.</p><div className="login-membership-link"><span>Quer personalizar sua jornada?</span><a href="/membership">Conheça o XOUD Membership <ArrowRight size={13} /></a></div></div></div></div>;
-}
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
 
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange(event => {
+      if (event === "PASSWORD_RECOVERY") setRecoveryMode(true);
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true); setError(""); setNotice("");
+    try {
+      if (!isSupabaseConfigured) throw new Error("O login ainda precisa das chaves públicas do Supabase no ambiente do app.");
+      if (recoveryMode) {
+        const { error: updateError } = await supabase.auth.updateUser({ password });
+        if (updateError) throw updateError;
+        await supabase.auth.signOut();
+        setRecoveryMode(false); setPassword("");
+        setNotice("Senha atualizada. Entre com sua nova senha.");
+        return;
+      }
+      const result = isSignUp
+        ? await supabase.auth.signUp({ email: email.trim(), password, options: { data: { name: email.split("@")[0] } } })
+        : await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (result.error) throw result.error;
+      if (isSignUp && !result.data.session) setNotice("Conta criada. Confirme seu e-mail pelo link enviado para entrar.");
+      else {
+        const target = new URLSearchParams(window.location.search).get("redirect");
+        window.location.assign(target?.startsWith("/") && !target.startsWith("//") ? target : "/");
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível entrar. Tente novamente.");
+    } finally { setBusy(false); }
+  };
+
+  const resetPassword = async () => {
+    setError(""); setNotice("");
+    if (!email.trim()) { setError("Informe seu e-mail para receber o link de recuperação."); return; }
+    if (!isSupabaseConfigured) { setError("O login ainda precisa das chaves públicas do Supabase no ambiente do app."); return; }
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/login?recovery=1` });
+    if (resetError) setError(resetError.message);
+    else setNotice("Enviamos um link de recuperação para seu e-mail.");
+  };
+
+  if (auth.data && !recoveryMode) return <div className="login-page"><div className="login-shell"><Brand /><div className="login-success"><CheckCircle2 size={32} /><h1>Você já está conectado.</h1><p>Seu XOUD ID está ativo nesta sessão. Volte para continuar sua jornada gamer.</p><Button onClick={() => window.location.assign("/")}>Entrar no XOUD PLAY <ArrowRight size={16} /></Button></div></div></div>;
+
+  return <div className="login-page"><div className="login-visual"><div className="login-visual-grid" /><Brand /><span className="login-kicker"><Sparkles size={14} /> sua identidade gamer</span><h1>Jogue.<br /><span>Conecte.</span><br />Evolua.</h1><p>Um espaço para encontrar seu próximo upgrade, mostrar seu setup e construir reputação com quem joga de verdade.</p><div className="login-proof"><span><ShieldCheck size={15} /> Sessão segura</span><span><Users size={15} /> Comunidade real</span></div></div><div className="login-panel"><div className="login-panel-inner"><div className="login-mobile-brand"><Brand /></div><span className="section-kicker">XOUD ID · SUPABASE AUTH</span><h2>{recoveryMode ? "Escolha uma nova senha." : isSignUp ? "Crie sua conta." : "Entre no seu universo."}</h2><p className="login-intro">Acesse seu perfil, suas negociações e suas mensagens com autenticação segura.</p><form className="login-form" onSubmit={submit}><label htmlFor="login-email">E-mail</label><input id="login-email" type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="voce@exemplo.com" disabled={recoveryMode} /><label htmlFor="login-password">{recoveryMode ? "Nova senha" : "Senha"}</label><input id="login-password" type="password" autoComplete={isSignUp || recoveryMode ? "new-password" : "current-password"} minLength={8} required value={password} onChange={event => setPassword(event.target.value)} placeholder="Mínimo de 8 caracteres" />{error && <p role="alert" className="login-feedback login-error">{error}</p>}{notice && <p role="status" className="login-feedback">{notice}</p>}{!isSupabaseConfigured && <p role="alert" className="login-feedback login-error">Configure as chaves públicas Supabase no ambiente do app.</p>}<Button type="submit" className="login-primary" disabled={!isSupabaseConfigured || busy || auth.isLoading}><Rocket size={17} /> {busy ? "Aguarde..." : recoveryMode ? "Salvar nova senha" : isSignUp ? "Criar conta" : "Entrar com e-mail"} <ArrowRight size={16} /></Button></form><div className="login-divider"><span>ou</span></div>{!recoveryMode && <button className="login-secondary" onClick={() => { setIsSignUp(value => !value); setError(""); setNotice(""); }}>{isSignUp ? "Já tem uma conta? Entrar" : "Ainda não tem conta? Criar XOUD ID"} <ChevronDown size={15} /></button>}{!isSignUp && !recoveryMode && <button className="login-secondary" onClick={resetPassword}>Esqueci minha senha</button>}<button className="login-secondary" onClick={() => setShowAccess(value => !value)}>{showAccess ? "Ocultar detalhes de acesso" : "Como funciona o acesso?"} <ChevronDown size={15} /></button>{showAccess && <div className="login-helper"><strong>Sessão gerenciada pelo Supabase Auth.</strong><p>Suas credenciais são validadas pelo Supabase. O XOUD PLAY só recebe um token de sessão e mantém os dados do perfil no banco do projeto.</p></div>}<p className="login-legal">Ao continuar, você concorda com os termos de uso do XOUD PLAY. Sua senha não é armazenada por esta aplicação.</p><div className="login-membership-link"><span>Quer personalizar sua jornada?</span><a href="/membership">Conheça o XOUD Membership <ArrowRight size={13} /></a></div></div></div></div>;
+}
 function LogoutButton() {
-  const logout = trpc.auth.logout.useMutation({ onSuccess: () => window.location.reload() });
-  return <button className="logout-link" onClick={() => logout.mutate()} disabled={logout.isPending}>{logout.isPending ? "Saindo..." : "Sair"}</button>;
+  const [busy, setBusy] = useState(false);
+  return <button className="logout-link" disabled={busy} onClick={async () => { setBusy(true); await supabase.auth.signOut(); window.location.assign("/login"); }}>{busy ? "Saindo..." : "Sair"}</button>;
 }
 
 function ProductArt({ category, image }: { category?: string; image?: string | null }) {
@@ -139,7 +190,15 @@ function FeedView() {
 }
 
 function ChatView() {
-  const auth = trpc.auth.me.useQuery(); const conversations = trpc.chat.list.useQuery(undefined, { enabled: !!auth.data, refetchInterval: 10000 }); const [selected, setSelected] = useState<number | null>(null); const messagesQuery = trpc.chat.messages.useQuery({ id: selected || 0 }, { enabled: !!selected, refetchInterval: 5000 }); const send = trpc.chat.send.useMutation({ onSuccess: () => { setMessage(""); messagesQuery.refetch(); conversations.refetch(); } }); const [message, setMessage] = useState("");
+  const auth = trpc.auth.me.useQuery(); const utils = trpc.useUtils(); const conversations = trpc.chat.list.useQuery(undefined, { enabled: !!auth.data }); const [selected, setSelected] = useState<number | null>(null); const messagesQuery = trpc.chat.messages.useQuery({ id: selected || 0 }, { enabled: !!selected }); const send = trpc.chat.send.useMutation({ onSuccess: () => { setMessage(""); void messagesQuery.refetch(); void conversations.refetch(); } }); const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (!auth.data || !selected) return;
+    const channel = supabase.channel(`chat-${selected}`).on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `conversationId=eq.${selected}` }, () => {
+      void utils.chat.messages.invalidate({ id: selected });
+      void utils.chat.list.invalidate();
+    }).subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [auth.data?.id, selected, utils]);
   if (!auth.data) return <AuthGate title="Seu chat fica aqui" body="Converse com vendedores e players da comunidade em um espaço persistente." />;
   const active = conversations.data?.find(item => item.id === selected);
   const currentUser = auth.data;

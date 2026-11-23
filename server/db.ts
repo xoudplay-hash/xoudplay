@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, like, lte, or, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/mysql2";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
 import {
   comments, conversations, favorites, follows, listings, messages, notifications,
   postLikes, posts, profiles, users, xpEvents, membershipPlans,
@@ -11,7 +12,7 @@ let _db: ReturnType<typeof drizzle> | null = null;
 
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
-    try { _db = drizzle(process.env.DATABASE_URL); }
+    try { _db = drizzle(postgres(process.env.DATABASE_URL, { max: 10, prepare: false })); }
     catch (error) { console.warn("[Database] Failed to connect:", error); _db = null; }
   }
   return _db;
@@ -23,20 +24,34 @@ export async function requireDb() {
   return db;
 }
 
-export async function upsertUser(user: InsertUser): Promise<void> {
-  if (!user.openId) throw new Error("User openId is required for upsert");
+export async function upsertUser(user: Omit<InsertUser, "authUserId"> & { authUserId?: string }): Promise<void> {
+  if (!user.openId) throw new Error("User identity is required for upsert");
   const db = await requireDb();
-  const values: InsertUser = { openId: user.openId };
   const updateSet: Record<string, unknown> = {};
   for (const field of ["name", "email", "loginMethod"] as const) {
-    if (user[field] !== undefined) { values[field] = user[field] ?? null; updateSet[field] = user[field] ?? null; }
+    if (user[field] !== undefined) updateSet[field] = user[field] ?? null;
   }
-  if (user.lastSignedIn !== undefined) { values.lastSignedIn = user.lastSignedIn; updateSet.lastSignedIn = user.lastSignedIn; }
-  if (user.role !== undefined) { values.role = user.role; updateSet.role = user.role; }
-  else if (user.openId === ENV.ownerOpenId) { values.role = "admin"; updateSet.role = "admin"; }
-  if (!values.lastSignedIn) values.lastSignedIn = new Date();
+  if (user.lastSignedIn !== undefined) updateSet.lastSignedIn = user.lastSignedIn;
+  if (user.role !== undefined) updateSet.role = user.role;
+  else if (user.openId === ENV.ownerOpenId) updateSet.role = "admin";
   if (!Object.keys(updateSet).length) updateSet.lastSignedIn = new Date();
-  await db.insert(users).values(values).onDuplicateKeyUpdate({ set: updateSet });
+
+  if (!user.authUserId) {
+    const existing = await db.select({ id: users.id }).from(users).where(eq(users.openId, user.openId)).limit(1);
+    if (!existing[0]) throw new Error("Supabase user identity is required for new accounts");
+    await db.update(users).set(updateSet).where(eq(users.openId, user.openId));
+    return;
+  }
+
+  const values: InsertUser = { openId: user.openId, authUserId: user.authUserId };
+  for (const field of ["name", "email", "loginMethod"] as const) {
+    if (user[field] !== undefined) values[field] = user[field] ?? null;
+  }
+  if (user.lastSignedIn !== undefined) values.lastSignedIn = user.lastSignedIn;
+  if (user.role !== undefined) values.role = user.role;
+  else if (user.openId === ENV.ownerOpenId) values.role = "admin";
+  if (!values.lastSignedIn) values.lastSignedIn = new Date();
+  await db.insert(users).values(values).onConflictDoUpdate({ target: users.authUserId, set: updateSet });
 }
 
 export async function getUserByOpenId(openId: string) {
@@ -46,13 +61,20 @@ export async function getUserByOpenId(openId: string) {
   return result[0];
 }
 
+export async function getUserByAuthUserId(authUserId: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(users).where(eq(users.authUserId, authUserId)).limit(1);
+  return result[0];
+}
+
 export async function ensureProfile(userId: number, name?: string | null) {
   const db = await requireDb();
   const found = await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1);
   if (found[0]) return found[0];
   const base = (name || "player").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 20) || "player";
   const username = `${base}${userId}`.slice(0, 32);
-  await db.insert(profiles).values({ userId, username, bio: "Explorando o universo gamer.", xp: 120 });
+  await db.insert(profiles).values({ userId, username, bio: "Explorando o universo gamer.", xp: 120 }).onConflictDoNothing();
   const created = await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1);
   return created[0];
 }
