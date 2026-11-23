@@ -1,6 +1,6 @@
 # Supabase setup
 
-The app now uses Supabase Auth for email/password login and Supabase Postgres for application data. The `main` branch is connected to the Supabase project; SQL migrations in `supabase/migrations/` are applied to production by that integration.
+The app now uses Supabase Auth for email/password login and Supabase Postgres for application data. The `main` branch is connected to the Supabase project; SQL migrations in `supabase/migrations/` are applied to production by that integration after a pull request is merged into `main`.
 
 ## Runtime environment
 
