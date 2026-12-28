@@ -1,18 +1,22 @@
 name: Deploy XOUD PLAY static site to Pages
 
+
 on:
   push:
     branches: ["main"]
   workflow_dispatch:
+
 
 permissions:
   contents: read
   pages: write
   id-token: write
 
+
 concurrency:
   group: "pages"
   cancel-in-progress: false
+
 
 jobs:
   build:
@@ -32,14 +36,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Build static frontend
-        
-                env:
-                                    GITHUB_PAGES: "true"
-                                            run: pnpm build:static
+        env:
+          GITHUB_PAGES: "true"
+        run: pnpm build:static
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist/public
+
 
   deploy:
     environment:
@@ -51,3 +55,4 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
