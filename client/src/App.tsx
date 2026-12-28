@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { Route, Switch, useParams } from "wouter";
+import { Route, Router as WouterRouter, Switch, useParams } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home, { LoginView } from "./pages/Home";
@@ -13,7 +13,8 @@ function ListingRoute() {
 }
 
 function Router() {
-  return <Switch>
+  const routerBase = typeof window !== "undefined" && window.location.hostname === "xoudplay-hash.github.io" ? "/xoudplay" : "";
+  return <WouterRouter base={routerBase}><Switch>
     <Route path="/login" component={LoginView} />
     <Route path="/" component={() => <Home view="home" />} />
     <Route path="/market" component={() => <Home view="market" />} />
@@ -26,7 +27,7 @@ function Router() {
     <Route path="/admin" component={() => <Home view="admin" />} />
     <Route path="/404" component={NotFound} />
     <Route component={NotFound} />
-  </Switch>;
+  </Switch></WouterRouter>;
 }
 
 export default function App() {
