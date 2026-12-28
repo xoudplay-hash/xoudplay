@@ -1,0 +1,25 @@
+import { Link, useLocation } from "wouter";
+import { ArrowLeft, MessageCircle, Minus, Plus, ShieldCheck, ShoppingBag, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import SiteHeader from "@/components/SiteHeader";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { startLogin } from "@/const";
+import { trpc } from "@/lib/trpc";
+
+const money = (value: number) => `R$ ${value.toFixed(2).replace(".", ",")}`;
+
+export default function CartPage() {
+  const { isAuthenticated, loading } = useAuth();
+  const [, setLocation] = useLocation();
+  const utils = trpc.useUtils();
+  const cart = trpc.marketplace.cart.useQuery(undefined, { enabled: isAuthenticated });
+  const remove = trpc.marketplace.removeFromCart.useMutation({ onSuccess: () => { toast.success("Item removido do carrinho."); void utils.marketplace.cart.invalidate(); }, onError: error => toast.error(error.message) });
+  const update = trpc.marketplace.updateCartItem.useMutation({ onSuccess: () => void utils.marketplace.cart.invalidate(), onError: error => toast.error(error.message) });
+  if (loading) return <div className="page-loading"><div className="loading-spinner" /></div>;
+  if (!isAuthenticated) return <div className="app-shell"><SiteHeader /><main className="access-page"><div className="access-card"><div className="access-icon"><ShoppingBag size={25} /></div><h1>Seu carrinho fica com você.</h1><p>Entre na XOUD PLAY para salvar seus itens e conversar com vendedores autorizados.</p><button className="button button-primary" onClick={startLogin}>Entrar</button></div></main></div>;
+  const items = cart.data ?? [];
+  const total = items.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0);
+  const sellerIds = Array.from(new Set(items.map(item => item.sellerId)));
+  return <div className="app-shell"><SiteHeader /><main className="cart-page"><div className="container"><div className="breadcrumb"><Link href="/marketplace"><ArrowLeft size={15} /> Marketplace</Link><span>/</span><strong>Carrinho</strong></div><div className="cart-heading"><div><p className="section-kicker">Sua seleção XOUD PLAY</p><h1>Carrinho</h1><p>{items.length} {items.length === 1 ? "produto" : "produtos"} · fale com cada vendedor antes de fechar o pedido.</p></div><Link href="/marketplace" className="button button-secondary">Continuar explorando</Link></div>
+    {cart.isLoading ? <div className="dashboard-loading" /> : items.length ? <div className="cart-layout"><section className="cart-items">{items.map(item => <article className="cart-item" key={item.cartItemId}><Link className="cart-item-art" href={`/product/${item.productId}`}>{item.coverUrl ? <img src={item.coverUrl} alt={item.name} /> : <span><ShoppingBag size={25} /></span>}</Link><div className="cart-item-copy"><Link href={`/product/${item.productId}`}><small>{item.game} · {item.category}</small><h2>{item.name}</h2></Link><p>Vendido por {item.sellerName ?? "Vendedor XOUD PLAY"} {item.sellerVerified && <ShieldCheck size={14} />}</p><div className="cart-quantity"><button aria-label="Diminuir quantidade" disabled={item.quantity <= 1 || update.isPending} onClick={() => update.mutate({ cartItemId: item.cartItemId, quantity: item.quantity - 1 })}><Minus size={14} /></button><strong>{item.quantity}</strong><button aria-label="Aumentar quantidade" disabled={update.isPending || item.quantity >= item.stock} onClick={() => update.mutate({ cartItemId: item.cartItemId, quantity: item.quantity + 1 })}><Plus size={14} /></button><span>{item.stock} em estoque</span></div></div><div className="cart-item-end"><strong>{money(Number(item.price) * item.quantity)}</strong><Link className="cart-contact" href={`/messages?user=${item.sellerId}&product=${item.productId}`}><MessageCircle size={15} /> Falar com vendedor</Link><button className="cart-remove" onClick={() => remove.mutate({ cartItemId: item.cartItemId })} disabled={remove.isPending}><Trash2 size={15} /> Remover</button></div></article>)}</section><aside className="cart-summary"><p className="section-kicker">Resumo do pedido</p><div><span>Subtotal</span><strong>{money(total)}</strong></div><div><span>Frete</span><strong>A combinar</strong></div><div className="cart-total"><span>Total parcial</span><strong>{money(total)}</strong></div><button className="button button-primary button-large" onClick={() => { if (sellerIds.length === 1) { const item = items[0]!; setLocation(`/messages?user=${item.sellerId}&product=${item.productId}`); } else toast.info("Fale com cada vendedor pelo botão ao lado do produto para solicitar a compra."); }}>Enviar solicitação ao vendedor <MessageCircle size={16} /></button><p className="cart-payment-note"><ShieldCheck size={15} /> O carrinho já está salvo. O pagamento protegido será habilitado quando o gateway oficial estiver configurado.</p></aside></div> : <div className="cart-empty"><div className="empty-icon"><ShoppingBag size={24} /></div><h2>Seu carrinho está esperando o próximo drop.</h2><p>Adicione um produto da vitrine e fale com o vendedor para confirmar os detalhes.</p><Link className="button button-primary" href="/marketplace">Explorar produtos</Link></div>}</div></main></div>;
+}

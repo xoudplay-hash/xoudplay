@@ -1,0 +1,2 @@
+ALTER TABLE `postComments` ADD `parentCommentId` int;--> statement-breakpoint
+ALTER TABLE `postComments` ADD CONSTRAINT `postComments_parentCommentId_postComments_id_fk` FOREIGN KEY (`parentCommentId`) REFERENCES `postComments`(`id`) ON DELETE cascade ON UPDATE no action;

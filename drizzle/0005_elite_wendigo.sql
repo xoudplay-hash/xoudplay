@@ -1,0 +1,1 @@
+ALTER TABLE `posts` ADD `mediaType` enum('image','video') DEFAULT 'image';

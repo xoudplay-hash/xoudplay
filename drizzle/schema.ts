@@ -1,190 +1,429 @@
-﻿import {
+import {
+  AnyMySqlColumn,
   boolean,
+  decimal,
   index,
-  integer,
-  pgTable,
+  int,
+  mysqlEnum,
+  mysqlTable,
   text,
   timestamp,
   uniqueIndex,
   varchar,
-  numeric,
-  serial,
-  uuid,
-} from "drizzle-orm/pg-core";
+} from "drizzle-orm/mysql-core";
 
-export const users = pgTable("users", {
-  id: serial("id").primaryKey(),
-  authUserId: uuid("authUserId").notNull().unique(),
+export const users = mysqlTable("users", {
+  id: int("id").autoincrement().primaryKey(),
   openId: varchar("openId", { length: 64 }).notNull().unique(),
   name: text("name"),
   email: varchar("email", { length: 320 }),
+  passwordHash: varchar("passwordHash", { length: 255 }),
   loginMethod: varchar("loginMethod", { length: 64 }),
-  role: varchar("role", { length: 32 }).default("user").notNull(),
+  role: mysqlEnum("role", ["user", "seller_pending", "seller", "moderator", "admin"]).default("user").notNull(),
+  accountStatus: mysqlEnum("accountStatus", ["pending_confirmation", "active", "suspended", "blocked"]).default("active").notNull(),
+  birthDate: timestamp("birthDate"),
+  guardianEmail: varchar("guardianEmail", { length: 320 }),
+  parentalConsentAt: timestamp("parentalConsentAt"),
+  authVersion: int("authVersion").default(0).notNull(),
+  emailVerifiedAt: timestamp("emailVerifiedAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
-});
+}, table => ({ emailUnique: uniqueIndex("users_email_unique").on(table.email) }));
 
-export const profiles = pgTable("profiles", {
-  id: serial("id").primaryKey(),
-  userId: integer("userId").notNull().unique(),
+export const accountActionTokens = mysqlTable("accountActionTokens", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  purpose: mysqlEnum("purpose", ["email_verification", "guardian_consent", "password_reset"]).notNull(),
+  recipientEmail: varchar("recipientEmail", { length: 320 }).notNull(),
+  tokenHash: varchar("tokenHash", { length: 64 }).notNull().unique(),
+  expiresAt: timestamp("expiresAt").notNull(),
+  usedAt: timestamp("usedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ userPurposeIdx: index("accountActionTokens_user_purpose_idx").on(table.userId, table.purpose) }));
+
+export const profiles = mysqlTable("profiles", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique().references(() => users.id, { onDelete: "cascade" }),
   username: varchar("username", { length: 32 }).notNull().unique(),
+  displayName: varchar("displayName", { length: 120 }),
+  iconKey: varchar("iconKey", { length: 80 }).default("kobbi").notNull(),
   bio: text("bio"),
-  city: varchar("city", { length: 96 }),
+  websiteUrl: varchar("websiteUrl", { length: 255 }),
   avatarUrl: text("avatarUrl"),
   coverUrl: text("coverUrl"),
-  level: varchar("level", { length: 32 }).default("PRO").notNull(),
-  xp: integer("xp").default(0).notNull(),
+  coverMediaType: mysqlEnum("coverMediaType", ["image", "video"]).default("image").notNull(),
+  city: varchar("city", { length: 120 }),
+  state: varchar("state", { length: 80 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().notNull(),
-}, table => ({ usernameIdx: uniqueIndex("profiles_username_idx").on(table.username) }));
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
 
-export const listings = pgTable("listings", {
-  id: serial("id").primaryKey(),
-  sellerId: integer("sellerId").notNull(),
-  category: varchar("category", { length: 64 }).notNull(),
-  title: varchar("title", { length: 160 }).notNull(),
+export const sellerProfiles = mysqlTable("sellerProfiles", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique().references(() => users.id, { onDelete: "cascade" }),
+  legalName: varchar("legalName", { length: 180 }).notNull(),
+  birthDate: timestamp("birthDate").notNull(),
+  cpfLast4: varchar("cpfLast4", { length: 4 }).notNull(),
+  verificationStatus: mysqlEnum("verificationStatus", ["incomplete", "pending", "under_review", "approved", "rejected", "suspended", "blocked"]).default("pending").notNull(),
+  accountStatus: mysqlEnum("accountStatus", ["active", "suspended", "blocked"]).default("active").notNull(),
+  isVerified: boolean("isVerified").default(false).notNull(),
+  reviewerNote: text("reviewerNote"),
+  reviewedAt: timestamp("reviewedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export const sellerDocuments = mysqlTable("sellerDocuments", {
+  id: int("id").autoincrement().primaryKey(),
+  sellerId: int("sellerId").notNull().references(() => sellerProfiles.id, { onDelete: "cascade" }),
+  documentType: varchar("documentType", { length: 80 }).notNull(),
+  storageKey: text("storageKey").notNull(),
+  status: mysqlEnum("status", ["pending", "submitted", "under_review", "approved", "rejected", "expired"]).default("pending").notNull(),
+  reviewerNote: text("reviewerNote"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  reviewedAt: timestamp("reviewedAt"),
+}, table => ({ sellerStatusIdx: index("sellerDocuments_seller_status_idx").on(table.sellerId, table.status) }));
+
+export const categories = mysqlTable("categories", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 80 }).notNull(),
+  slug: varchar("slug", { length: 80 }).notNull().unique(),
+  description: text("description"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export const products = mysqlTable("products", {
+  id: int("id").autoincrement().primaryKey(),
+  sellerId: int("sellerId").notNull().references(() => users.id, { onDelete: "restrict" }),
+  categoryId: int("categoryId").references(() => categories.id, { onDelete: "set null" }),
+  name: varchar("name", { length: 180 }).notNull(),
+  game: varchar("game", { length: 120 }).notNull(),
+  category: varchar("category", { length: 80 }).notNull(),
+  rarity: varchar("rarity", { length: 80 }),
+  price: decimal("price", { precision: 10, scale: 2 }).notNull(),
   description: text("description").notNull(),
-  brand: varchar("brand", { length: 96 }),
-  model: varchar("model", { length: 96 }),
-  condition: varchar("condition", { length: 32 }).default("Usado").notNull(),
-  price: numeric("price", { precision: 12, scale: 2 }).notNull(),
-  city: varchar("city", { length: 72 }).notNull(),
-  state: varchar("state", { length: 2 }).notNull(),
-  deliveryType: varchar("deliveryType", { length: 32 }).default("Entrega ou retirada").notNull(),
-  warranty: varchar("warranty", { length: 160 }),
-  invoice: boolean("invoice").default(false).notNull(),
-  coverImageUrl: text("coverImageUrl"),
-  status: varchar("status", { length: 32 }).default("published").notNull(),
+  stock: int("stock").default(1).notNull(),
+  coverUrl: text("coverUrl"),
+  status: mysqlEnum("status", ["draft", "pending_review", "published", "hidden", "removed"]).default("draft").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().notNull(),
-}, table => ({ sellerIdx: index("listings_seller_idx").on(table.sellerId), searchIdx: index("listings_search_idx").on(table.category, table.status, table.createdAt) }));
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => ({
+  statusCreatedIdx: index("products_status_created_idx").on(table.status, table.createdAt),
+  gameCategoryIdx: index("products_game_category_idx").on(table.game, table.category),
+}));
 
-export const listingImages = pgTable("listingImages", {
-  id: serial("id").primaryKey(),
-  listingId: integer("listingId").notNull(),
-  url: text("url").notNull(),
-  sortOrder: integer("sortOrder").default(0).notNull(),
-}, table => ({ listingIdx: index("listing_images_listing_idx").on(table.listingId) }));
-
-export const favorites = pgTable("favorites", {
-  id: serial("id").primaryKey(),
-  userId: integer("userId").notNull(),
-  listingId: integer("listingId").notNull(),
+export const productMedia = mysqlTable("productMedia", {
+  id: int("id").autoincrement().primaryKey(),
+  productId: int("productId").notNull().references(() => products.id, { onDelete: "cascade" }),
+  storageKey: text("storageKey").notNull(),
+  mediaType: mysqlEnum("mediaType", ["image", "video"]).default("image").notNull(),
+  sortOrder: int("sortOrder").default(0).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, table => ({ userListing: uniqueIndex("favorites_user_listing_idx").on(table.userId, table.listingId) }));
+});
 
-export const posts = pgTable("posts", {
-  id: serial("id").primaryKey(),
-  authorId: integer("authorId").notNull(),
-  category: varchar("category", { length: 64 }).notNull(),
-  content: text("content").notNull(),
+export const favorites = mysqlTable("favorites", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  productId: int("productId").notNull().references(() => products.id, { onDelete: "cascade" }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ uniqueFavorite: uniqueIndex("favorites_user_product_unique").on(table.userId, table.productId) }));
+
+export const carts = mysqlTable("carts", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique().references(() => users.id, { onDelete: "cascade" }),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export const cartItems = mysqlTable("cartItems", {
+  id: int("id").autoincrement().primaryKey(),
+  cartId: int("cartId").notNull().references(() => carts.id, { onDelete: "cascade" }),
+  productId: int("productId").notNull().references(() => products.id, { onDelete: "restrict" }),
+  quantity: int("quantity").default(1).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ uniqueCartProduct: uniqueIndex("cart_items_cart_product_unique").on(table.cartId, table.productId) }));
+
+export const orders = mysqlTable("orders", {
+  id: int("id").autoincrement().primaryKey(),
+  buyerId: int("buyerId").notNull().references(() => users.id, { onDelete: "restrict" }),
+  total: decimal("total", { precision: 10, scale: 2 }).notNull(),
+  status: mysqlEnum("status", ["awaiting_payment", "paid", "awaiting_seller", "in_delivery", "awaiting_confirmation", "completed", "cancelled", "disputed", "refunded"]).default("awaiting_payment").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export const orderItems = mysqlTable("orderItems", {
+  id: int("id").autoincrement().primaryKey(),
+  orderId: int("orderId").notNull().references(() => orders.id, { onDelete: "cascade" }),
+  productId: int("productId").notNull().references(() => products.id, { onDelete: "restrict" }),
+  sellerId: int("sellerId").notNull().references(() => users.id, { onDelete: "restrict" }),
+  quantity: int("quantity").default(1).notNull(),
+  unitPrice: decimal("unitPrice", { precision: 10, scale: 2 }).notNull(),
+});
+
+export const posts = mysqlTable("posts", {
+  id: int("id").autoincrement().primaryKey(),
+  authorId: int("authorId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
   mediaUrl: text("mediaUrl"),
-  status: varchar("status", { length: 32 }).default("published").notNull(),
+  mediaType: mysqlEnum("mediaType", ["image", "video"]).default("image"),
+  sharedPostId: int("sharedPostId"),
+  status: mysqlEnum("status", ["published", "under_review", "hidden", "removed"]).default("published").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().notNull(),
-}, table => ({ authorIdx: index("posts_author_idx").on(table.authorId), feedIdx: index("posts_feed_idx").on(table.status, table.createdAt) }));
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => ({ feedIdx: index("posts_status_created_idx").on(table.status, table.createdAt) }));
 
-export const postLikes = pgTable("postLikes", {
-  id: serial("id").primaryKey(),
-  userId: integer("userId").notNull(),
-  postId: integer("postId").notNull(),
+export const postLikes = mysqlTable("postLikes", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  postId: int("postId").notNull().references(() => posts.id, { onDelete: "cascade" }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, table => ({ userPost: uniqueIndex("post_likes_user_post_idx").on(table.userId, table.postId) }));
+}, table => ({ uniquePostLike: uniqueIndex("post_likes_user_post_unique").on(table.userId, table.postId) }));
 
-export const comments = pgTable("comments", {
-  id: serial("id").primaryKey(),
-  postId: integer("postId").notNull(),
-  authorId: integer("authorId").notNull(),
-  parentId: integer("parentId"),
-  content: text("content").notNull(),
+export const postReactions = mysqlTable("postReactions", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  postId: int("postId").notNull().references(() => posts.id, { onDelete: "cascade" }),
+  reaction: mysqlEnum("reaction", ["like", "love", "haha", "wow", "sad", "angry", "gamer", "kobbi"]).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, table => ({ postIdx: index("comments_post_idx").on(table.postId, table.createdAt) }));
+}, table => ({ uniquePostReaction: uniqueIndex("post_reactions_user_post_unique").on(table.userId, table.postId) }));
 
-export const follows = pgTable("follows", {
-  id: serial("id").primaryKey(),
-  followerId: integer("followerId").notNull(),
-  followingId: integer("followingId").notNull(),
+export const postShares = mysqlTable("postShares", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  postId: int("postId").notNull().references(() => posts.id, { onDelete: "cascade" }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, table => ({ relation: uniqueIndex("follows_relation_idx").on(table.followerId, table.followingId) }));
+}, table => ({ uniquePostShare: uniqueIndex("post_shares_user_post_unique").on(table.userId, table.postId) }));
 
-export const conversations = pgTable("conversations", {
-  id: serial("id").primaryKey(),
-  buyerId: integer("buyerId").notNull(),
-  sellerId: integer("sellerId").notNull(),
-  listingId: integer("listingId"),
-  updatedAt: timestamp("updatedAt").defaultNow().notNull(),
+export const savedPosts = mysqlTable("savedPosts", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  postId: int("postId").notNull().references(() => posts.id, { onDelete: "cascade" }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, table => ({ participantsIdx: index("conversations_participants_idx").on(table.buyerId, table.sellerId, table.updatedAt) }));
+}, table => ({ uniqueSavedPost: uniqueIndex("saved_posts_user_post_unique").on(table.userId, table.postId) }));
 
-export const messages = pgTable("messages", {
-  id: serial("id").primaryKey(),
-  conversationId: integer("conversationId").notNull(),
-  senderId: integer("senderId").notNull(),
+export const postComments = mysqlTable("postComments", {
+  id: int("id").autoincrement().primaryKey(),
+  postId: int("postId").notNull().references(() => posts.id, { onDelete: "cascade" }),
+  parentCommentId: int("parentCommentId").references((): AnyMySqlColumn => postComments.id, { onDelete: "cascade" }),
+  authorId: int("authorId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
+  status: mysqlEnum("status", ["published", "hidden", "removed"]).default("published").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export const commentLikes = mysqlTable("commentLikes", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  commentId: int("commentId").notNull().references(() => postComments.id, { onDelete: "cascade" }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ uniqueCommentLike: uniqueIndex("comment_likes_user_comment_unique").on(table.userId, table.commentId) }));
+
+export const conversations = mysqlTable("conversations", {
+  id: int("id").autoincrement().primaryKey(),
+  userAId: int("userAId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  userBId: int("userBId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ uniqueConversation: uniqueIndex("conversations_pair_unique").on(table.userAId, table.userBId) }));
+
+export const messages = mysqlTable("messages", {
+  id: int("id").autoincrement().primaryKey(),
+  conversationId: int("conversationId").notNull().references(() => conversations.id, { onDelete: "cascade" }),
+  senderId: int("senderId").notNull().references(() => users.id, { onDelete: "cascade" }),
   body: text("body").notNull(),
   readAt: timestamp("readAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, table => ({ conversationIdx: index("messages_conversation_idx").on(table.conversationId, table.createdAt) }));
+});
 
-export const notifications = pgTable("notifications", {
-  id: serial("id").primaryKey(),
-  recipientId: integer("recipientId").notNull(),
-  type: varchar("type", { length: 48 }).notNull(),
-  title: varchar("title", { length: 140 }).notNull(),
-  body: text("body").notNull(),
-  href: varchar("href", { length: 180 }),
-  isRead: boolean("isRead").default(false).notNull(),
+export const followers = mysqlTable("followers", {
+  id: int("id").autoincrement().primaryKey(),
+  followerId: int("followerId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  followingId: int("followingId").notNull().references(() => users.id, { onDelete: "cascade" }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, table => ({ recipientIdx: index("notifications_recipient_idx").on(table.recipientId, table.isRead, table.createdAt) }));
+}, table => ({ uniqueFollow: uniqueIndex("followers_pair_unique").on(table.followerId, table.followingId) }));
 
-export const xpEvents = pgTable("xpEvents", {
-  id: serial("id").primaryKey(),
-  userId: integer("userId").notNull(),
-  source: varchar("source", { length: 64 }).notNull(),
-  amount: integer("amount").notNull(),
+export const notifications = mysqlTable("notifications", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  type: varchar("type", { length: 60 }).notNull(),
+  title: varchar("title", { length: 160 }).notNull(),
+  body: text("body"),
+  readAt: timestamp("readAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, table => ({ userIdx: index("xp_events_user_idx").on(table.userId, table.createdAt) }));
+}, table => ({ userReadIdx: index("notifications_user_read_idx").on(table.userId, table.readAt) }));
 
-export const membershipPlans = pgTable("membershipPlans", {
-  id: serial("id").primaryKey(),
-  slug: varchar("slug", { length: 48 }).notNull().unique(),
-  name: varchar("name", { length: 80 }).notNull(),
-  description: text("description").notNull(),
-  planType: varchar("planType", { length: 32 }).notNull(),
-  billingInterval: varchar("billingInterval", { length: 32 }).notNull(),
-  price: numeric("price", { precision: 12, scale: 2 }),
-  currency: varchar("currency", { length: 3 }).default("BRL").notNull(),
-  benefits: text("benefits").notNull(),
-  isActive: boolean("isActive").default(true).notNull(),
-  sortOrder: integer("sortOrder").default(0).notNull(),
+export const reports = mysqlTable("reports", {
+  id: int("id").autoincrement().primaryKey(),
+  reporterId: int("reporterId").notNull().references(() => users.id, { onDelete: "restrict" }),
+  targetType: varchar("targetType", { length: 40 }).notNull(),
+  targetId: int("targetId").notNull(),
+  reason: varchar("reason", { length: 80 }).notNull(),
+  details: text("details"),
+  status: mysqlEnum("status", ["open", "under_review", "resolved", "dismissed"]).default("open").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().notNull(),
-}, table => ({ catalogIdx: index("membership_plans_catalog_idx").on(table.isActive, table.sortOrder) }));
+});
 
-export const subscriptions = pgTable("subscriptions", {
-  id: serial("id").primaryKey(),
-  userId: integer("userId").notNull(),
-  planId: integer("planId").notNull(),
-  status: varchar("status", { length: 32 }).default("pending").notNull(),
-  provider: varchar("provider", { length: 32 }).default("stripe").notNull(),
-  providerCustomerId: varchar("providerCustomerId", { length: 160 }),
-  providerSubscriptionId: varchar("providerSubscriptionId", { length: 160 }),
-  checkoutSessionId: varchar("checkoutSessionId", { length: 160 }),
-  startedAt: timestamp("startedAt"),
-  currentPeriodEnd: timestamp("currentPeriodEnd"),
-  cancelAtPeriodEnd: boolean("cancelAtPeriodEnd").default(false).notNull(),
-  canceledAt: timestamp("canceledAt"),
+export const auditLogs = mysqlTable("auditLogs", {
+  id: int("id").autoincrement().primaryKey(),
+  actorId: int("actorId").references(() => users.id, { onDelete: "set null" }),
+  action: varchar("action", { length: 80 }).notNull(),
+  targetType: varchar("targetType", { length: 40 }),
+  targetId: int("targetId"),
+  reason: text("reason"),
+  metadata: text("metadata"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().notNull(),
-}, table => ({ userIdx: index("subscriptions_user_idx").on(table.userId, table.status), providerIdx: index("subscriptions_provider_idx").on(table.providerSubscriptionId) }));
-
-export const paymentEvents = pgTable("paymentEvents", {
-  id: serial("id").primaryKey(),
-  provider: varchar("provider", { length: 32 }).default("stripe").notNull(),
-  providerEventId: varchar("providerEventId", { length: 190 }).notNull().unique(),
-  eventType: varchar("eventType", { length: 120 }).notNull(),
-  processedAt: timestamp("processedAt").defaultNow().notNull(),
-}, table => ({ providerEventIdx: uniqueIndex("payment_events_provider_event_idx").on(table.provider, table.providerEventId) }));
+});
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
+export type Product = typeof products.$inferSelect;
+export type Post = typeof posts.$inferSelect;
+export type SellerProfile = typeof sellerProfiles.$inferSelect;
+
+
+export const profileNameChanges = mysqlTable("profileNameChanges", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  oldName: varchar("oldName", { length: 120 }).notNull(),
+  newName: varchar("newName", { length: 120 }).notNull(),
+  changedAt: timestamp("changedAt").defaultNow().notNull(),
+  nextAllowedAt: timestamp("nextAllowedAt").notNull(),
+}, table => ({ userIdx: index("profileNameChanges_user_idx").on(table.userId, table.changedAt) }));
+
+export const sellerLevels = mysqlTable("sellerLevels", {
+  id: int("id").autoincrement().primaryKey(),
+  level: int("level").notNull().unique(),
+  minXp: int("minXp").notNull(),
+  title: varchar("title", { length: 80 }).notNull(),
+  commissionPercent: decimal("commissionPercent", { precision: 5, scale: 2 }).notNull(),
+  frameKey: varchar("frameKey", { length: 80 }).notNull(),
+  active: boolean("active").default(true).notNull(),
+});
+
+export const sellerXpEvents = mysqlTable("sellerXpEvents", {
+  id: int("id").autoincrement().primaryKey(),
+  sellerId: int("sellerId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  eventType: varchar("eventType", { length: 60 }).notNull(),
+  xp: int("xp").notNull(),
+  referenceId: varchar("referenceId", { length: 120 }),
+  idempotencyKey: varchar("idempotencyKey", { length: 180 }).notNull().unique(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ sellerIdx: index("sellerXpEvents_seller_idx").on(table.sellerId, table.createdAt) }));
+
+export const sellerCommissionRates = mysqlTable("sellerCommissionRates", {
+  id: int("id").autoincrement().primaryKey(),
+  level: int("level").notNull().unique(),
+  percent: decimal("percent", { precision: 5, scale: 2 }).notNull(),
+  updatedBy: int("updatedBy").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export const identityFrames = mysqlTable("identityFrames", {
+  id: int("id").autoincrement().primaryKey(),
+  key: varchar("key", { length: 80 }).notNull().unique(),
+  name: varchar("name", { length: 100 }).notNull(),
+  category: mysqlEnum("category", ["seller", "subscriber", "influencer", "special"]).notNull(),
+  rarity: mysqlEnum("rarity", ["common", "rare", "epic", "legendary", "exclusive"]).default("common").notNull(),
+  description: text("description").notNull(),
+  cssToken: varchar("cssToken", { length: 80 }).notNull(),
+  requiredLevel: int("requiredLevel"),
+  requiredPlan: varchar("requiredPlan", { length: 40 }),
+  active: boolean("active").default(true).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export const userFrames = mysqlTable("userFrames", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  frameId: int("frameId").notNull().references(() => identityFrames.id, { onDelete: "restrict" }),
+  source: varchar("source", { length: 50 }).notNull(),
+  equipped: boolean("equipped").default(false).notNull(),
+  unlockedAt: timestamp("unlockedAt").defaultNow().notNull(),
+}, table => ({ uniqueUserFrame: uniqueIndex("userFrames_user_frame_unique").on(table.userId, table.frameId) }));
+
+export const userBadges = mysqlTable("userBadges", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  badgeKey: varchar("badgeKey", { length: 80 }).notNull(),
+  label: varchar("label", { length: 100 }).notNull(),
+  category: mysqlEnum("category", ["verified", "seller", "influencer", "company", "subscriber", "special"]).notNull(),
+  grantedBy: int("grantedBy").references(() => users.id, { onDelete: "set null" }),
+  grantedAt: timestamp("grantedAt").defaultNow().notNull(),
+  revokedAt: timestamp("revokedAt"),
+}, table => ({ userBadgeIdx: index("userBadges_user_active_idx").on(table.userId, table.revokedAt), uniqueUserBadge: uniqueIndex("userBadges_user_badge_unique").on(table.userId, table.badgeKey) }));
+
+export const influencers = mysqlTable("influencers", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique().references(() => users.id, { onDelete: "cascade" }),
+  category: varchar("category", { length: 50 }).default("official").notNull(),
+  status: mysqlEnum("status", ["active", "revoked"]).default("active").notNull(),
+  grantedBy: int("grantedBy").references(() => users.id, { onDelete: "set null" }),
+  grantedAt: timestamp("grantedAt").defaultNow().notNull(),
+  revokedAt: timestamp("revokedAt"),
+});
+
+export const subscriptionPlans = mysqlTable("subscriptionPlans", {
+  id: int("id").autoincrement().primaryKey(),
+  key: varchar("key", { length: 40 }).notNull().unique(),
+  name: varchar("name", { length: 80 }).notNull(),
+  price: decimal("price", { precision: 8, scale: 2 }).notNull(),
+  frameKey: varchar("frameKey", { length: 80 }).notNull(),
+  discountPercent: decimal("discountPercent", { precision: 5, scale: 2 }).default("0").notNull(),
+  active: boolean("active").default(true).notNull(),
+});
+
+export const subscriptions = mysqlTable("subscriptions", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  planId: int("planId").notNull().references(() => subscriptionPlans.id, { onDelete: "restrict" }),
+  status: mysqlEnum("status", ["active", "past_due", "cancelled", "expired"]).default("active").notNull(),
+  startedAt: timestamp("startedAt").defaultNow().notNull(),
+  renewsAt: timestamp("renewsAt").notNull(),
+  endedAt: timestamp("endedAt"),
+  providerSubscriptionId: varchar("providerSubscriptionId", { length: 180 }),
+}, table => ({ userStatusIdx: index("subscriptions_user_status_idx").on(table.userId, table.status) }));
+
+export const kobbiCoinWallets = mysqlTable("kobbiCoinWallets", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique().references(() => users.id, { onDelete: "cascade" }),
+  balance: int("balance").default(0).notNull(),
+  eligibleCents: int("eligibleCents").default(0).notNull(),
+  totalEarned: int("totalEarned").default(0).notNull(),
+  totalUsed: int("totalUsed").default(0).notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export const kobbiCoinTransactions = mysqlTable("kobbiCoinTransactions", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  type: mysqlEnum("type", ["earn", "redeem", "reversal", "expire", "adjustment"]).notNull(),
+  coins: int("coins").notNull(),
+  eligibleCents: int("eligibleCents").default(0).notNull(),
+  orderId: int("orderId").references(() => orders.id, { onDelete: "set null" }),
+  redemptionId: int("redemptionId"),
+  idempotencyKey: varchar("idempotencyKey", { length: 180 }).notNull().unique(),
+  status: mysqlEnum("status", ["pending", "posted", "reversed"]).default("posted").notNull(),
+  metadata: text("metadata"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ userCoinIdx: index("kobbiCoinTransactions_user_created_idx").on(table.userId, table.createdAt) }));
+
+export const rewardProducts = mysqlTable("rewardProducts", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 160 }).notNull(),
+  description: text("description").notNull(),
+  coinCost: int("coinCost").notNull(),
+  stock: int("stock").default(0).notNull(),
+  coverUrl: text("coverUrl"),
+  active: boolean("active").default(true).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export const kobbiCoinRedemptions = mysqlTable("kobbiCoinRedemptions", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "restrict" }),
+  rewardProductId: int("rewardProductId").notNull().references(() => rewardProducts.id, { onDelete: "restrict" }),
+  coins: int("coins").notNull(),
+  status: mysqlEnum("status", ["pending", "fulfilled", "cancelled"]).default("pending").notNull(),
+  idempotencyKey: varchar("idempotencyKey", { length: 180 }).notNull().unique(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});

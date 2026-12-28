@@ -16,8 +16,7 @@ export async function setupVite(app: Express, server: Server) {
   const vite = await createViteServer({
     ...viteConfig,
     configFile: false,
-    // Keep the file-serving limits of vite.config.ts; only the options above differ here.
-    server: { ...viteConfig.server, ...serverOptions },
+    server: serverOptions,
     appType: "custom",
   });
 
@@ -60,11 +59,6 @@ export function serveStatic(app: Express) {
   }
 
   app.use(express.static(distPath));
-
-  // the app's not-found page keeps a real 404 status for crawlers
-  app.get("/404", (_req, res) => {
-    res.status(404).sendFile(path.resolve(distPath, "index.html"));
-  });
 
   // fall through to index.html if the file doesn't exist
   app.use("*", (_req, res) => {

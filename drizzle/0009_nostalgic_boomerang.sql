@@ -1,0 +1,1 @@
+ALTER TABLE `profiles` ADD `coverMediaType` enum('image','video') DEFAULT 'image' NOT NULL;

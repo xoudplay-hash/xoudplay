@@ -1,22 +1,18 @@
 name: Deploy XOUD PLAY static site to Pages
 
-
 on:
   push:
     branches: ["main"]
   workflow_dispatch:
-
 
 permissions:
   contents: read
   pages: write
   id-token: write
 
-
 concurrency:
   group: "pages"
   cancel-in-progress: false
-
 
 jobs:
   build:
@@ -27,7 +23,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10.18.0
+          version: 10.4.1
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -38,12 +34,12 @@ jobs:
       - name: Build static frontend
         env:
           GITHUB_PAGES: "true"
+          VITE_AUTH_LOGIN_ONLY: "true"
         run: pnpm build:static
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist/public
-
 
   deploy:
     environment:
@@ -55,4 +51,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-

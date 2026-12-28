@@ -1,0 +1,1 @@
+ALTER TABLE `profiles` ADD `websiteUrl` varchar(255);

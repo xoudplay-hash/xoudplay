@@ -5,7 +5,7 @@ import { httpBatchLink, TRPCClientError } from "@trpc/client";
 import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
-import { supabase } from "./lib/supabase";
+import { startLogin } from "./const";
 import "./index.css";
 
 const queryClient = new QueryClient();
@@ -18,7 +18,7 @@ const redirectToLoginIfUnauthorized = (error: unknown) => {
 
   if (!isUnauthorized) return;
 
-  if (window.location.pathname !== "/login") window.location.assign(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
+  startLogin();
 };
 
 queryClient.getQueryCache().subscribe(event => {
@@ -42,10 +42,7 @@ const trpcClient = trpc.createClient({
     httpBatchLink({
       url: "/api/trpc",
       transformer: superjson,
-      async headers() {
-        const { data } = await supabase.auth.getSession();
-        return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
-      },
+      headers: () => ({}),
       fetch(input, init) {
         return globalThis.fetch(input, {
           ...(init ?? {}),
@@ -54,10 +51,6 @@ const trpcClient = trpc.createClient({
       },
     }),
   ],
-});
-
-supabase.auth.onAuthStateChange(() => {
-  void queryClient.invalidateQueries();
 });
 
 createRoot(document.getElementById("root")!).render(
