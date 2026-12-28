@@ -32,7 +32,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Build static frontend
-        run: pnpm build:static
+        
+                env:
+                                    GITHUB_PAGES: "true"
+                                            run: pnpm build:static
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
