@@ -32,8 +32,48 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
 async function startServer() {
   const app = express();
   const server = createServer(app);
+  const configuredOrigins = [
+    ...(process.env.APP_BASE_URL ?? "").split(","),
+    ...(process.env.APP_ALLOWED_ORIGINS ?? "").split(","),
+    "https://xoudplay.com.br",
+    "https://www.xoudplay.com.br",
+    ...(process.env.NODE_ENV === "development"
+      ? ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:5173", "http://127.0.0.1:5173"]
+      : []),
+  ];
+  const allowedOrigins = new Set(
+    configuredOrigins.flatMap(value => {
+      try {
+        return value.trim() ? [new URL(value.trim()).origin] : [];
+      } catch {
+        return [];
+      }
+    })
+  );
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Vary", "Origin");
+    }
+
+    if (req.method === "OPTIONS") {
+      if (!origin || !allowedOrigins.has(origin)) {
+        res.sendStatus(403);
+        return;
+      }
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+
   app.get("/healthz", (_req, res) => {
-    res.status(200).json({ status: "ok", service: "xoudplay" });
+    res.status(200).json({ status: "ok" });
   });
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
@@ -63,7 +103,7 @@ async function startServer() {
     console.log(`Port ${preferredPort} is busy, using port ${port} instead`);
   }
 
-  server.listen(port, "0.0.0.0", () => {
+  server.listen(port, () => {
     console.log(`Server running on http://localhost:${port}/`);
   });
 }
