@@ -1105,6 +1105,54 @@ html.dark .marketplace-empty-demo .demo-image-credit {
   color: #B9AFB1 !important;
 }
 
+/* Home page lower section and footer in the red dark theme. */
+html.dark .home-community .button-white {
+  color: #FFFFFF !important;
+  background: linear-gradient(120deg, #A71927, #D72A36) !important;
+  border: 1px solid rgba(255,255,255,.16) !important;
+  box-shadow: 0 9px 20px rgba(26,0,4,.24) !important;
+}
+html.dark .home-community .button-white:hover {
+  background: linear-gradient(120deg, #C22230, #E33A45) !important;
+}
+html.dark .home-community-card {
+  color: #F4F4F5 !important;
+  background: #261519 !important;
+  border-color: rgba(255,255,255,.08) !important;
+}
+html.dark .home-community-card:hover {
+  background: #30171C !important;
+}
+html.dark .home-community-card > span {
+  color: #FFFFFF !important;
+  background: linear-gradient(145deg, #77121E, #BD202D) !important;
+}
+html.dark .home-community-card strong {
+  color: #F4F4F5 !important;
+}
+html.dark .home-community-card small {
+  color: #BEB4B6 !important;
+}
+html.dark .site-footer {
+  color: #F4F4F5 !important;
+  background: #1B0B0F !important;
+  border-top-color: #4C1B24 !important;
+}
+html.dark .footer-inner p,
+html.dark .footer-links,
+html.dark .footer-legal {
+  color: #BEB4B6 !important;
+}
+html.dark .footer-links a {
+  color: #E7E1E2 !important;
+}
+html.dark .footer-links a:hover {
+  color: #FF6871 !important;
+}
+html.dark .footer-brand {
+  color: #F4F4F5 !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
