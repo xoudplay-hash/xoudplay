@@ -226,6 +226,21 @@ export const conversations = mysqlTable("conversations", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => ({ uniqueConversation: uniqueIndex("conversations_pair_unique").on(table.userAId, table.userBId) }));
 
+export const userBlocks = mysqlTable("userBlocks", {
+  id: int("id").autoincrement().primaryKey(),
+  blockerId: int("blockerId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  blockedId: int("blockedId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ uniqueBlock: uniqueIndex("user_blocks_pair_unique").on(table.blockerId, table.blockedId) }));
+
+export const accountNotificationPreferences = mysqlTable("accountNotificationPreferences", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  accountNotifications: boolean("accountNotifications").default(true).notNull(),
+  communityUpdates: boolean("communityUpdates").default(true).notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => ({ uniqueUserPreferences: uniqueIndex("account_notification_preferences_user_unique").on(table.userId) }));
+
 export const messages = mysqlTable("messages", {
   id: int("id").autoincrement().primaryKey(),
   conversationId: int("conversationId").notNull().references(() => conversations.id, { onDelete: "cascade" }),

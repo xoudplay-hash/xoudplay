@@ -14,7 +14,7 @@ type Category = typeof categories[number];
 export default function NotificationsPage() {
   const { isAuthenticated, loading } = useAuth();
   const [category, setCategory] = useState<Category>("Todas");
-  const { data: notifications = [], isLoading } = trpc.notifications.list.useQuery(undefined, { enabled: isAuthenticated });
+  const { data: notifications = [], isLoading } = trpc.notifications.list.useQuery(undefined, { enabled: isAuthenticated, refetchInterval: isAuthenticated ? 15000 : false });
   const utils = trpc.useUtils();
   const markAllRead = trpc.notifications.markAllRead.useMutation({ onSuccess: () => { void utils.notifications.list.invalidate(); toast.success("Notificações marcadas como lidas."); }, onError: error => toast.error(error.message) });
   const visibleNotifications = useMemo(() => notifications.filter((notification: any) => {

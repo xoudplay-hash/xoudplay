@@ -85,6 +85,13 @@
       "when": 1798409680915,
       "tag": "0011_premium_bishop",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "5",
+      "when": 1798409680916,
+      "tag": "0012_account_notifications_and_user_blocks",
+      "breakpoints": true
     }
   ]
 }

@@ -30,8 +30,6 @@ import {
   getIdentityDashboard,
   getMonthlyRankings,
   getLocalUserByEmail,
-  getAccountActionTokenByHash,
-  getLocalUserActivationStatus,
   getValidAccountActionToken,
   getKobbiCoinWallet,
   getProductById,
@@ -61,7 +59,12 @@ import {
   sharePost,
   getNotifications,
   markAllNotificationsRead,
+  getAccountNotificationPreferences,
+  updateAccountNotificationPreferences,
   sendMessage,
+  blockUser,
+  unblockUser,
+  reportUser,
   toggleFollow,
   togglePostLike,
   touchLocalUserSignIn,
@@ -144,8 +147,7 @@ export const appRouter = router({
       };
     }),
     register: publicProcedure.input(z.object({
-      name: z.string().trim().min(2, "Informe seu nome completo.").max(120),
-      displayName: z.string().trim().min(2, "Informe seu nome de perfil.").max(120),
+      name: z.string().trim().min(2, "Informe seu nome.").max(120),
       email: z.string().trim().email("Informe um email válido.").max(320).transform(value => value.toLowerCase()),
       password: z.string().min(12, "Use pelo menos 12 caracteres.").max(128),
       birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Informe sua data de nascimento."),
@@ -176,7 +178,6 @@ export const appRouter = router({
         user = await createLocalUser({
           openId: `local_${randomUUID().replace(/-/g, "")}`,
           name: input.name,
-          displayName: input.displayName,
           email: input.email,
           passwordHash: await hashPassword(input.password),
           birthDate,
@@ -233,23 +234,16 @@ export const appRouter = router({
       if (!consumeLocalAuthAttempt(rateKey)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Muitas tentativas. Aguarde e tente novamente." });
       if (!isEmailDeliveryConfigured()) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O envio de email ainda não está configurado no servidor." });
       const user = await getLocalUserByEmail(input.email);
-      if (user && !user.emailVerifiedAt) await sendAccountAction({ userId: user.id, purpose: "email_verification", path: "/verify-email", recipientEmail: input.email, subject: "Confirme seu email da XOUD PLAY", heading: "Confirme seu email", explanation: "Confirme seu endereço de email para ativar sua conta XOUD PLAY.", buttonLabel: "Confirmar meu email", expiresInMs: 24 * 60 * 60 * 1000 });
-      // Guardian consent is an independent step; it may still be pending after the account email was verified.
-      if (user?.guardianEmail && !user.parentalConsentAt) await sendAccountAction({ userId: user.id, purpose: "guardian_consent", path: "/parental-consent", recipientEmail: user.guardianEmail, subject: "Confirmação de conta infantil da XOUD PLAY", heading: "Confirme a autorização", explanation: "Uma conta de menor de 18 anos está aguardando a autorização de um responsável legal.", buttonLabel: "Confirmar autorização", expiresInMs: 48 * 60 * 60 * 1000 });
+      if (user && !user.emailVerifiedAt) {
+        await sendAccountAction({ userId: user.id, purpose: "email_verification", path: "/verify-email", recipientEmail: input.email, subject: "Confirme seu email da XOUD PLAY", heading: "Confirme seu email", explanation: "Confirme seu endereço de email para ativar sua conta XOUD PLAY.", buttonLabel: "Confirmar meu email", expiresInMs: 24 * 60 * 60 * 1000 });
+        if (user.guardianEmail && !user.parentalConsentAt) await sendAccountAction({ userId: user.id, purpose: "guardian_consent", path: "/parental-consent", recipientEmail: user.guardianEmail, subject: "Confirmação de conta infantil da XOUD PLAY", heading: "Confirme a autorização", explanation: "Uma conta de menor de 18 anos está aguardando a autorização de um responsável legal.", buttonLabel: "Confirmar autorização", expiresInMs: 48 * 60 * 60 * 1000 });
+      }
       return { success: true } as const;
     }),
     verifyEmail: publicProcedure.input(z.object({ token: z.string().regex(/^\d{8}$/) })).mutation(async ({ ctx, input }) => {
       enforceActionCodeRateLimit(ctx.req);
-      const tokenHash = hashAccountToken(input.token);
-      const action = await getValidAccountActionToken(tokenHash, "email_verification");
-      if (!action) {
-        const previous = await getAccountActionTokenByHash(tokenHash, "email_verification");
-        if (previous?.usedAt) {
-          const status = await getLocalUserActivationStatus(previous.userId);
-          if (status?.emailVerifiedAt) return { success: true, accountReady: status.accountStatus === "active" } as const;
-        }
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Este código expirou. Solicite um novo email de confirmação." });
-      }
+      const action = await getValidAccountActionToken(hashAccountToken(input.token), "email_verification");
+      if (!action) throw new TRPCError({ code: "BAD_REQUEST", message: "Este link expirou ou já foi usado. Peça um novo email de confirmação." });
       const result = await confirmLocalUserEmail(action.userId);
       await consumeAccountActionToken(action.id);
       return { success: true, ...result } as const;
@@ -325,7 +319,7 @@ export const appRouter = router({
     public: publicProcedure.input(z.object({ username: z.string().trim().min(3).max(32) })).query(async ({ ctx, input }) => { const profile = await getPublicProfileByUsername(input.username.toLowerCase(), ctx.user?.id); return profile ? { ...profile, posts: await listProfilePosts(profile.userId) } : profile; }),
     mine: protectedProcedure.query(({ ctx }) => getIdentityDashboard(ctx.user.id)),
     icons: protectedProcedure.query(() => listProfileIcons()),
-    update: protectedProcedure.input(z.object({ username: z.string().trim().min(3).max(32).optional(), displayName: z.string().trim().min(1).max(120).optional(), iconKey: z.string().trim().max(80).optional(), bio: z.string().max(500).optional(), websiteUrl: z.string().max(255).optional(), avatarUrl: z.string().url().nullable().optional(), coverUrl: z.string().url().nullable().optional(), coverMediaType: z.enum(["image", "video"]).optional() })).mutation(({ ctx, input }) => updateProfile({ userId: ctx.user.id, ...input })),
+    update: protectedProcedure.input(z.object({ username: z.string().trim().min(3).max(32).optional(), displayName: z.string().trim().min(1).max(120).optional(), iconKey: z.string().trim().max(80).optional(), bio: z.string().max(500).optional(), websiteUrl: z.string().max(255).optional(), avatarUrl: z.string().url().optional(), coverUrl: z.string().url().optional() })).mutation(({ ctx, input }) => updateProfile({ userId: ctx.user.id, ...input })),
     uploadImage: protectedProcedure.input(z.object({ kind: z.enum(["avatar", "cover"]), dataBase64: z.string().min(100).max(7_000_000), contentType: z.string().min(1).max(50) })).mutation(({ ctx, input }) => uploadProfileImage({ userId: ctx.user.id, ...input })),
     follow: protectedProcedure.input(z.object({ userId: z.number().int().positive() })).mutation(({ ctx, input }) => toggleFollow(ctx.user.id, input.userId)),
   }),
@@ -343,11 +337,15 @@ export const appRouter = router({
   notifications: router({
     list: protectedProcedure.query(({ ctx }) => getNotifications(ctx.user.id)),
     markAllRead: protectedProcedure.mutation(({ ctx }) => markAllNotificationsRead(ctx.user.id)),
+    preferences: protectedProcedure.query(({ ctx }) => getAccountNotificationPreferences(ctx.user.id)),
+    updatePreferences: protectedProcedure.input(z.object({ accountNotifications: z.boolean(), communityUpdates: z.boolean() })).mutation(({ ctx, input }) => updateAccountNotificationPreferences(ctx.user.id, input)),
   }),
   messages: router({
     conversations: protectedProcedure.query(({ ctx }) => listConversations(ctx.user.id)),
     conversation: protectedProcedure.input(z.object({ conversationId: z.number().int().positive() })).query(({ ctx, input }) => listConversationMessages(ctx.user.id, input.conversationId)),
     send: protectedProcedure.input(z.object({ recipientId: z.number().int().positive(), body: z.string().trim().min(1).max(2000) })).mutation(({ ctx, input }) => sendMessage({ senderId: ctx.user.id, ...input })),
+    block: protectedProcedure.input(z.object({ userId: z.number().int().positive(), blocked: z.boolean() })).mutation(({ ctx, input }) => input.blocked ? blockUser(ctx.user.id, input.userId) : unblockUser(ctx.user.id, input.userId)),
+    report: protectedProcedure.input(z.object({ userId: z.number().int().positive(), reason: z.enum(["harassment", "spam", "fraud", "inappropriate", "other"]), details: z.string().trim().max(1000).optional() })).mutation(({ ctx, input }) => reportUser(ctx.user.id, input.userId, input.reason, input.details)),
   }),
   seller: router({
     status: protectedProcedure.query(({ ctx }) => getSellerProfileByUserId(ctx.user.id)),

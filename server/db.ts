@@ -4,6 +4,7 @@ import {
   InsertUser,
   accountActionTokens,
   auditLogs,
+  accountNotificationPreferences,
   categories,
   carts,
   cartItems,
@@ -26,6 +27,7 @@ import {
   profiles,
   products,
   rewardProducts,
+  reports,
   followers,
   sellerLevels,
   sellerXpEvents,
@@ -36,6 +38,7 @@ import {
   subscriptionPlans,
   subscriptions,
   userBadges,
+  userBlocks,
   userFrames,
   users,
 } from "../drizzle/schema";
@@ -113,7 +116,7 @@ export async function getLocalUserByEmail(email: string) {
   return result[0];
 }
 
-export async function createLocalUser(input: { openId: string; name: string; displayName: string; email: string; passwordHash: string; birthDate: Date; guardianEmail: string | null }) {
+export async function createLocalUser(input: { openId: string; name: string; email: string; passwordHash: string; birthDate: Date; guardianEmail: string | null }) {
   const db = await getDb();
   if (!db) throw new Error("Banco local indisponível.");
   const inserted = await db.insert(users).values({
@@ -129,7 +132,7 @@ export async function createLocalUser(input: { openId: string; name: string; dis
   });
   const userId = Number((inserted as any)[0]?.insertId);
   if (!Number.isInteger(userId) || userId < 1) throw new Error("Não foi possível criar a conta local.");
-  await ensureProfileForUser(userId, input.displayName);
+  await ensureProfileForUser(userId, input.name);
   const persisted = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   return persisted[0];
 }
@@ -155,23 +158,6 @@ export async function getValidAccountActionToken(tokenHash: string, purpose: "em
     isNull(accountActionTokens.usedAt),
     gt(accountActionTokens.expiresAt, new Date()),
   )).limit(1);
-  return rows[0];
-}
-
-export async function getAccountActionTokenByHash(tokenHash: string, purpose: "email_verification" | "guardian_consent" | "password_reset") {
-  const db = await getDb();
-  if (!db) throw new Error("Banco local indisponível.");
-  const rows = await db.select().from(accountActionTokens).where(and(
-    eq(accountActionTokens.tokenHash, tokenHash),
-    eq(accountActionTokens.purpose, purpose),
-  )).limit(1);
-  return rows[0];
-}
-
-export async function getLocalUserActivationStatus(userId: number) {
-  const db = await getDb();
-  if (!db) throw new Error("Banco local indisponível.");
-  const rows = await db.select({ emailVerifiedAt: users.emailVerifiedAt, accountStatus: users.accountStatus }).from(users).where(eq(users.id, userId)).limit(1);
   return rows[0];
 }
 
@@ -377,10 +363,8 @@ export async function listPosts(limit: number, offset: number, viewerId?: number
       username: profiles.username,
       avatarUrl: profiles.avatarUrl,
       sellerVerified: sellerProfiles.isVerified,
-      sellerLevel: sql<number>`least(100, greatest(1, floor(coalesce((select coalesce(sum(${sellerXpEvents.xp}), 0) from ${sellerXpEvents} where ${sellerXpEvents.sellerId} = ${posts.authorId}), 0) / 100) + 1))`,
       likeCount: sql<number>`(select count(*) from postLikes where postLikes.postId = ${posts.id})`,
       likedByViewer: viewerId ? sql<boolean>`exists (select 1 from postLikes viewerLike where viewerLike.postId = ${posts.id} and viewerLike.userId = ${viewerId})` : sql<boolean>`false`,
-      savedByViewer: viewerId ? sql<boolean>`exists (select 1 from savedPosts viewerSave where viewerSave.postId = ${posts.id} and viewerSave.userId = ${viewerId})` : sql<boolean>`false`,
     })
     .from(posts)
     .leftJoin(users, eq(posts.authorId, users.id))
@@ -407,7 +391,7 @@ export async function createRepost(input: { authorId: number; postId: number; ca
   if (!source[0] || source[0].status !== "published") throw new Error("Esta publicação não está disponível para compartilhamento.");
   const result = await db.insert(posts).values({ authorId: input.authorId, body: input.caption?.trim() || "Compartilhou uma publicação da comunidade XOUD PLAY.", mediaUrl: source[0].mediaUrl, mediaType: source[0].mediaType ?? "image", sharedPostId: source[0].id, status: "published" });
   const owner = await db.select({ authorId: posts.authorId }).from(posts).where(eq(posts.id, input.postId)).limit(1);
-  if (owner[0] && owner[0].authorId !== input.authorId) await db.insert(notifications).values({ userId: owner[0].authorId, type: "share", title: "Sua publicação foi compartilhada", body: "Alguém compartilhou sua publicação no próprio perfil." });
+  if (owner[0] && owner[0].authorId !== input.authorId) await createNotification(db, { userId: owner[0].authorId, type: "share", title: "Sua publicação foi compartilhada", body: "Alguém compartilhou sua publicação no próprio perfil." });
   return { id: Number(result[0].insertId) };
 }
 
@@ -454,7 +438,13 @@ export async function togglePostReaction(userId: number, postId: number, reactio
 
 async function notifyPostOwner(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, postId: number, actorId: number, type: string, title: string, body: string) {
   const owner = await db.select({ authorId: posts.authorId }).from(posts).where(eq(posts.id, postId)).limit(1);
-  if (owner[0] && owner[0].authorId !== actorId) await db.insert(notifications).values({ userId: owner[0].authorId, type, title, body });
+  if (owner[0] && owner[0].authorId !== actorId) await createNotification(db, { userId: owner[0].authorId, type, title, body });
+}
+
+async function createNotification(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, input: { userId: number; type: string; title: string; body: string }) {
+  const [prefs] = await db.select({ accountNotifications: accountNotificationPreferences.accountNotifications, communityUpdates: accountNotificationPreferences.communityUpdates }).from(accountNotificationPreferences).where(eq(accountNotificationPreferences.userId, input.userId)).limit(1);
+  const allowed = input.type === "message" ? prefs?.accountNotifications !== false : prefs?.communityUpdates !== false;
+  if (allowed) await db.insert(notifications).values(input);
 }
 
 export async function createPostComment(input: { userId: number; postId: number; body: string; parentCommentId?: number }) {
@@ -471,7 +461,7 @@ export async function createPostComment(input: { userId: number; postId: number;
   }
   const result = await db.insert(postComments).values({ authorId: input.userId, postId: input.postId, parentCommentId: input.parentCommentId ?? null, body, status: "published" });
   const owner = await db.select({ authorId: posts.authorId }).from(posts).where(eq(posts.id, input.postId)).limit(1);
-  if (owner[0] && owner[0].authorId !== input.userId) await db.insert(notifications).values({ userId: owner[0].authorId, type: "comment", title: input.parentCommentId ? "Nova resposta na sua publicação" : "Novo comentário", body: input.parentCommentId ? "Alguém respondeu a um comentário da sua publicação." : "Alguém comentou na sua publicação." });
+  if (owner[0] && owner[0].authorId !== input.userId) await createNotification(db, { userId: owner[0].authorId, type: "comment", title: input.parentCommentId ? "Nova resposta na sua publicação" : "Novo comentário", body: input.parentCommentId ? "Alguém respondeu a um comentário da sua publicação." : "Alguém comentou na sua publicação." });
   return { id: Number(result[0].insertId) };
 }
 
@@ -500,7 +490,7 @@ export async function toggleCommentLike(userId: number, commentId: number) {
   const existing = await db.select().from(commentLikes).where(and(eq(commentLikes.userId, userId), eq(commentLikes.commentId, commentId))).limit(1);
   if (existing[0]) { await db.delete(commentLikes).where(eq(commentLikes.id, existing[0].id)); return { liked: false } as const; }
   await db.insert(commentLikes).values({ userId, commentId });
-  if (comment[0].authorId !== userId) await db.insert(notifications).values({ userId: comment[0].authorId, type: "comment_like", title: "Curtiram seu comentário", body: "Alguém curtiu seu comentário." });
+  if (comment[0].authorId !== userId) await createNotification(db, { userId: comment[0].authorId, type: "comment_like", title: "Curtiram seu comentário", body: "Alguém curtiu seu comentário." });
   return { liked: true } as const;
 }
 
@@ -518,7 +508,7 @@ export async function sharePost(userId: number, postId: number) {
   const existing = await db.select().from(postShares).where(and(eq(postShares.userId, userId), eq(postShares.postId, postId))).limit(1);
   if (!existing[0]) await db.insert(postShares).values({ userId, postId });
   const owner = await db.select({ authorId: posts.authorId }).from(posts).where(eq(posts.id, postId)).limit(1);
-  if (owner[0] && owner[0].authorId !== userId) await db.insert(notifications).values({ userId: owner[0].authorId, type: "share", title: "Sua publicação foi compartilhada", body: "Alguém compartilhou sua publicação." });
+  if (owner[0] && owner[0].authorId !== userId) await createNotification(db, { userId: owner[0].authorId, type: "share", title: "Sua publicação foi compartilhada", body: "Alguém compartilhou sua publicação." });
   return { shared: true } as const;
 }
 
@@ -549,13 +539,16 @@ export async function canMessage(viewerId: number, targetId: number) {
 export async function sendMessage(input: { senderId: number; recipientId: number; body: string }) {
   const db = await getDb();
   if (!db) throw new Error("Database unavailable");
+  if (input.senderId === input.recipientId) throw new Error("Você não pode enviar mensagens para si mesmo.");
+  const blocked = await db.select({ id: userBlocks.id }).from(userBlocks).where(or(and(eq(userBlocks.blockerId, input.senderId), eq(userBlocks.blockedId, input.recipientId)), and(eq(userBlocks.blockerId, input.recipientId), eq(userBlocks.blockedId, input.senderId)))).limit(1);
+  if (blocked[0]) throw new Error("Esta conversa está indisponível por uma configuração de bloqueio.");
   if (!(await canMessage(input.senderId, input.recipientId))) throw new Error("Mensagens privadas só ficam disponíveis quando o follow é mútuo.");
   const [first, second] = input.senderId < input.recipientId ? [input.senderId, input.recipientId] : [input.recipientId, input.senderId];
   let conversation = await db.select().from(conversations).where(and(eq(conversations.userAId, first), eq(conversations.userBId, second))).limit(1);
   let conversationId = conversation[0]?.id;
   if (!conversationId) { const result = await db.insert(conversations).values({ userAId: first, userBId: second }); conversationId = Number(result[0].insertId); }
   const result = await db.insert(messages).values({ conversationId, senderId: input.senderId, body: input.body.trim() });
-  await db.insert(notifications).values({ userId: input.recipientId, type: "message", title: "Nova mensagem", body: "Você recebeu uma nova mensagem." });
+  await createNotification(db, { userId: input.recipientId, type: "message", title: "Nova mensagem", body: "Você recebeu uma nova mensagem." });
   return { id: Number(result[0].insertId), conversationId };
 }
 
@@ -566,18 +559,62 @@ export async function listConversations(userId: number) {
   return Promise.all(rows.map(async conversation => {
     const recipientId = conversation.userAId === userId ? conversation.userBId : conversation.userAId;
     const recipient = await db.select({ id: users.id, name: users.name, username: profiles.username, avatarUrl: profiles.avatarUrl }).from(users).leftJoin(profiles, eq(users.id, profiles.userId)).where(eq(users.id, recipientId)).limit(1);
-    const latest = await db.select({ body: messages.body, senderId: messages.senderId, createdAt: messages.createdAt }).from(messages).where(eq(messages.conversationId, conversation.id)).orderBy(desc(messages.createdAt)).limit(1);
-    return { id: conversation.id, recipient: recipient[0] ?? { id: recipientId, name: "Membro XOUD PLAY", username: null, avatarUrl: null }, latest: latest[0] ?? null };
+    const [latest] = await db.select({ body: messages.body, senderId: messages.senderId, createdAt: messages.createdAt }).from(messages).where(eq(messages.conversationId, conversation.id)).orderBy(desc(messages.createdAt)).limit(1);
+    const [unread] = await db.select({ count: sql<number>`count(*)` }).from(messages).where(and(eq(messages.conversationId, conversation.id), sql`${messages.senderId} <> ${userId}`, isNull(messages.readAt)));
+    const blockedRows = await db.select({ id: userBlocks.id, blockerId: userBlocks.blockerId }).from(userBlocks).where(or(and(eq(userBlocks.blockerId, userId), eq(userBlocks.blockedId, recipientId)), and(eq(userBlocks.blockerId, recipientId), eq(userBlocks.blockedId, userId)))).limit(1);
+    return { id: conversation.id, recipient: recipient[0] ?? { id: recipientId, name: "Membro XOUD PLAY", username: null, avatarUrl: null }, latest: latest ?? null, unreadCount: Number(unread?.count ?? 0), blockedByMe: blockedRows.some(row => row.blockerId === userId), blockedByThem: blockedRows.some(row => row.blockerId === recipientId) };
   }));
 }
 
 export async function listConversationMessages(userId: number, conversationId: number) {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) return { messages: [], blocked: false, blockedByMe: false };
   const allowed = await db.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.id, conversationId), or(eq(conversations.userAId, userId), eq(conversations.userBId, userId)))).limit(1);
   if (!allowed[0]) throw new Error("Conversa não encontrada.");
   await db.update(messages).set({ readAt: new Date() }).where(and(eq(messages.conversationId, conversationId), sql`${messages.senderId} <> ${userId}`));
-  return db.select({ id: messages.id, senderId: messages.senderId, body: messages.body, readAt: messages.readAt, createdAt: messages.createdAt }).from(messages).where(eq(messages.conversationId, conversationId)).orderBy(asc(messages.createdAt));
+  const recipientId = allowed[0] && (await db.select({ userAId: conversations.userAId, userBId: conversations.userBId }).from(conversations).where(eq(conversations.id, conversationId)).limit(1))[0];
+  const otherUserId = recipientId ? (recipientId.userAId === userId ? recipientId.userBId : recipientId.userAId) : 0;
+  const blocked = await db.select({ id: userBlocks.id }).from(userBlocks).where(or(and(eq(userBlocks.blockerId, userId), eq(userBlocks.blockedId, otherUserId)), and(eq(userBlocks.blockerId, otherUserId), eq(userBlocks.blockedId, userId)))).limit(1);
+  return { messages: await db.select({ id: messages.id, senderId: messages.senderId, body: messages.body, readAt: messages.readAt, createdAt: messages.createdAt }).from(messages).where(eq(messages.conversationId, conversationId)).orderBy(asc(messages.createdAt)), blocked: Boolean(blocked[0]), blockedByMe: blocked[0]?.id ? Boolean((await db.select({ id: userBlocks.id }).from(userBlocks).where(and(eq(userBlocks.blockerId, userId), eq(userBlocks.blockedId, otherUserId))).limit(1))[0]) : false };
+}
+
+export async function blockUser(blockerId: number, blockedId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database unavailable");
+  if (blockerId === blockedId) throw new Error("Você não pode bloquear sua própria conta.");
+  await db.insert(userBlocks).values({ blockerId, blockedId }).onDuplicateKeyUpdate({ set: { blockerId } });
+  return { blocked: true };
+}
+
+export async function unblockUser(blockerId: number, blockedId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database unavailable");
+  await db.delete(userBlocks).where(and(eq(userBlocks.blockerId, blockerId), eq(userBlocks.blockedId, blockedId)));
+  return { blocked: false };
+}
+
+export async function reportUser(reporterId: number, reportedUserId: number, reason: string, details?: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database unavailable");
+  if (reporterId === reportedUserId) throw new Error("Você não pode denunciar sua própria conta.");
+  const [target] = await db.select({ id: users.id }).from(users).where(eq(users.id, reportedUserId)).limit(1);
+  if (!target) throw new Error("Conta não encontrada.");
+  const result = await db.insert(reports).values({ reporterId, targetType: "user", targetId: reportedUserId, reason, details: details?.trim() || null });
+  return { id: Number(result[0].insertId), submitted: true };
+}
+
+export async function getAccountNotificationPreferences(userId: number) {
+  const db = await getDb();
+  if (!db) return { accountNotifications: true, communityUpdates: true };
+  const [row] = await db.select({ accountNotifications: accountNotificationPreferences.accountNotifications, communityUpdates: accountNotificationPreferences.communityUpdates }).from(accountNotificationPreferences).where(eq(accountNotificationPreferences.userId, userId)).limit(1);
+  return row ?? { accountNotifications: true, communityUpdates: true };
+}
+
+export async function updateAccountNotificationPreferences(userId: number, input: { accountNotifications: boolean; communityUpdates: boolean }) {
+  const db = await getDb();
+  if (!db) throw new Error("Database unavailable");
+  await db.insert(accountNotificationPreferences).values({ userId, ...input }).onDuplicateKeyUpdate({ set: input });
+  return { success: true } as const;
 }
 
 export async function toggleFavorite(userId: number, productId: number) {
@@ -727,7 +764,7 @@ export async function getPublicProfileByUsername(username: string, viewerId?: nu
   return { ...rows[0], sellerXp, sellerProgress: rows[0].sellerVerified && rows[0].sellerStatus === "approved" ? getSellerLevel(sellerXp) : null, badges, frames, influencer: influencer[0] ?? null, followerCount: Number(followerRows[0]?.count ?? 0), followingCount: Number(followingRows[0]?.count ?? 0), postCount: Number(postRows[0]?.count ?? 0), isFollowing, isFollowedByViewer, canMessage: Boolean(viewerId && viewerId !== rows[0].userId && ((isFollowing && isFollowedByViewer) || (rows[0].sellerVerified && rows[0].sellerStatus === "approved"))) };
 }
 
-export async function updateProfile(input: { userId: number; username?: string; displayName?: string; iconKey?: string; bio?: string; websiteUrl?: string; avatarUrl?: string | null; coverUrl?: string | null; coverMediaType?: "image" | "video" }) {
+export async function updateProfile(input: { userId: number; username?: string; displayName?: string; iconKey?: string; bio?: string; websiteUrl?: string; avatarUrl?: string; coverUrl?: string }) {
   const db = await getDb();
   if (!db) throw new Error("Database unavailable");
   const current = await db.select().from(profiles).where(eq(profiles.userId, input.userId)).limit(1);
@@ -749,7 +786,7 @@ export async function updateProfile(input: { userId: number; username?: string; 
     patch.websiteUrl = website || null;
   }
   if (input.avatarUrl !== undefined) patch.avatarUrl = input.avatarUrl;
-  if (input.coverUrl !== undefined) { patch.coverUrl = input.coverUrl; patch.coverMediaType = input.coverMediaType ?? "image"; }
+  if (input.coverUrl !== undefined) patch.coverUrl = input.coverUrl;
   if (input.iconKey !== undefined) {
     const icon = PROFILE_ICONS.find(item => item.key === input.iconKey);
     if (!icon) throw new Error("Ícone de perfil indisponível");
@@ -963,16 +1000,13 @@ async function ensureIdentityCatalog(db: NonNullable<Awaited<ReturnType<typeof g
     { key: "subscriber-ultra", name: "XOUD PLAY Ultra", category: "subscriber" as const, rarity: "epic" as const, description: "Violeta, magenta e partículas holográficas.", cssToken: "frame-subscriber-ultra", requiredLevel: null, requiredPlan: "kobbi_ultra", active: true },
     { key: "subscriber-ultra-max", name: "XOUD PLAY Ultra Max", category: "subscriber" as const, rarity: "legendary" as const, description: "O acabamento máximo com ouro e coroa XOUD PLAY.", cssToken: "frame-subscriber-ultra-max", requiredLevel: null, requiredPlan: "kobbi_ultra_max", active: true },
     { key: "influencer-official", name: "Influenciador Oficial", category: "influencer" as const, rarity: "exclusive" as const, description: "Moldura oficial animada para criadores reconhecidos.", cssToken: "frame-influencer-official", requiredLevel: null, requiredPlan: null, active: true },
-    { key: "anime-naruto-kurama", name: "Naruto · Modo Kurama", category: "special" as const, rarity: "common" as const, description: "Aro de avatar com chamas de Kurama.", cssToken: "frame-anime-naruto-kurama", requiredLevel: 1, requiredPlan: null, active: true },
-    { key: "anime-kakashi-raikiri", name: "Kakashi · Raikiri", category: "special" as const, rarity: "rare" as const, description: "Aro circular elétrico para a foto de perfil.", cssToken: "frame-anime-kakashi-raikiri", requiredLevel: 2, requiredPlan: null, active: true },
-    { key: "anime-gaara-iron-sand", name: "Gaara · Areia de Ferro", category: "special" as const, rarity: "rare" as const, description: "Aro circular com areia dourada para a foto de perfil.", cssToken: "frame-anime-gaara-iron-sand", requiredLevel: 3, requiredPlan: null, active: true },
-    { key: "anime-sasuke-rinnegan", name: "Sasuke · Rinnegan", category: "special" as const, rarity: "epic" as const, description: "Aro de avatar com Chidori violeta.", cssToken: "frame-anime-sasuke-rinnegan", requiredLevel: 4, requiredPlan: null, active: true },
-    { key: "anime-minato-yellow-flash", name: "Minato · Relâmpago Amarelo", category: "special" as const, rarity: "epic" as const, description: "Aro de avatar com relâmpagos dourados e tela animada.", cssToken: "frame-anime-minato-yellow-flash", requiredLevel: 5, requiredPlan: null, active: true },
-    { key: "anime-itachi-akatsuki", name: "Itachi · Corvos da Akatsuki", category: "special" as const, rarity: "legendary" as const, description: "Aro circular com corvos para a foto de perfil.", cssToken: "frame-anime-itachi-akatsuki", requiredLevel: 6, requiredPlan: null, active: true },
-    { key: "anime-madara-susanoo", name: "Madara · Susanoo Perfeito", category: "special" as const, rarity: "exclusive" as const, description: "Aro de avatar com Susanoo e moldura animada no perfil.", cssToken: "frame-anime-madara-susanoo", requiredLevel: 7, requiredPlan: null, active: true },
-    { key: "ranger-red-ruby", name: "Ranger Vermelho · Morfagem Rubra", category: "special" as const, rarity: "rare" as const, description: "Aro rubro animado para a foto de perfil.", cssToken: "frame-ranger-red-ruby", requiredLevel: 8, requiredPlan: null, active: true },
-    { key: "ranger-blue-triceratops", name: "Ranger Azul · Triceratops Elétrico", category: "special" as const, rarity: "epic" as const, description: "Aro azul elétrico animado para a foto de perfil.", cssToken: "frame-ranger-blue-triceratops", requiredLevel: 9, requiredPlan: null, active: true },
-    { key: "ranger-white-tiger", name: "Ranger Branco · Tigre Branco", category: "special" as const, rarity: "legendary" as const, description: "Aro branco e dourado animado para a foto de perfil.", cssToken: "frame-ranger-white-tiger", requiredLevel: 10, requiredPlan: null, active: true },
+    { key: "anime-naruto-kurama", name: "Naruto · Modo Kurama", category: "special" as const, rarity: "common" as const, description: "Chamas de Kurama em movimento para avatar e capa.", cssToken: "frame-anime-naruto-kurama", requiredLevel: 1, requiredPlan: null, active: true },
+    { key: "anime-kakashi-raikiri", name: "Kakashi · Raikiri", category: "special" as const, rarity: "rare" as const, description: "Eletricidade azul animada em duas molduras combinadas.", cssToken: "frame-anime-kakashi-raikiri", requiredLevel: 2, requiredPlan: null, active: true },
+    { key: "anime-gaara-iron-sand", name: "Gaara · Areia de Ferro", category: "special" as const, rarity: "rare" as const, description: "Areia dourada e selo vermelho para avatar e capa.", cssToken: "frame-anime-gaara-iron-sand", requiredLevel: 3, requiredPlan: null, active: true },
+    { key: "anime-sasuke-rinnegan", name: "Sasuke · Rinnegan", category: "special" as const, rarity: "epic" as const, description: "Chidori e aura violeta em uma moldura animada dupla.", cssToken: "frame-anime-sasuke-rinnegan", requiredLevel: 4, requiredPlan: null, active: true },
+    { key: "anime-minato-yellow-flash", name: "Minato · Relâmpago Amarelo", category: "special" as const, rarity: "epic" as const, description: "Relâmpagos dourados com acabamento de Hokage.", cssToken: "frame-anime-minato-yellow-flash", requiredLevel: 5, requiredPlan: null, active: true },
+    { key: "anime-itachi-akatsuki", name: "Itachi · Corvos da Akatsuki", category: "special" as const, rarity: "legendary" as const, description: "Corvos e nuvens da Akatsuki em uma moldura lendária.", cssToken: "frame-anime-itachi-akatsuki", requiredLevel: 6, requiredPlan: null, active: true },
+    { key: "anime-madara-susanoo", name: "Madara · Susanoo Perfeito", category: "special" as const, rarity: "exclusive" as const, description: "Susanoo animado para os níveis mais altos da comunidade.", cssToken: "frame-anime-madara-susanoo", requiredLevel: 7, requiredPlan: null, active: true },
     { key: "monthly-buyer-top-1", name: "Top Comprador · 1º lugar", category: "special" as const, rarity: "exclusive" as const, description: "Reconhecimento mensal para o primeiro lugar em compras concluídas.", cssToken: "frame-monthly-buyer-gold", requiredLevel: null, requiredPlan: null, active: true },
     { key: "monthly-buyer-top-3", name: "Top Comprador · Top 3", category: "special" as const, rarity: "legendary" as const, description: "Moldura mensal para os três maiores compradores.", cssToken: "frame-monthly-buyer-silver", requiredLevel: null, requiredPlan: null, active: true },
     { key: "monthly-seller-top-1", name: "Top Vendedor · 1º lugar", category: "special" as const, rarity: "exclusive" as const, description: "Reconhecimento mensal para o primeiro lugar em vendas verificadas.", cssToken: "frame-monthly-seller-gold", requiredLevel: null, requiredPlan: null, active: true },
