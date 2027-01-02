@@ -1,5 +1,5 @@
 {
-  "name": "kobbibox",
+  "name": "xoudplay",
   "version": "1.0.0",
   "type": "module",
   "license": "MIT",
@@ -8,6 +8,7 @@
     "build": "vite build && esbuild server/_core/index.ts --platform=node --packages=external --bundle --format=esm --outdir=dist",
     "build:static": "vite build",
     "start": "NODE_ENV=production node dist/index.js",
+    "db:migrate": "drizzle-kit migrate",
     "check": "tsc --noEmit",
     "format": "prettier --write .",
     "test": "vitest run",

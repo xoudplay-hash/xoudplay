@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { publicAsset } from "@/lib/publicAsset";
 import { Link } from "wouter";
 import { ArrowLeft, ArrowRight, BadgeCheck, Heart, MessageCircle, Play, ShieldCheck, ShoppingBag, UsersRound } from "lucide-react";
 import { trpc } from "@/lib/trpc";
@@ -12,9 +13,9 @@ const communityLinks = [
 ];
 
 const homeBanners = [
-  { src: "/brand/home-banner-01-keyboards.jpeg", alt: "XOUD PLAY — precisão mecânica no seu setup" },
-  { src: "/brand/home-banner-02-mouse-headset.jpeg", alt: "XOUD PLAY — velocidade e áudio de elite" },
-  { src: "/brand/home-banner-03-dualsense-rtx.jpeg", alt: "XOUD PLAY — hardware real para quem joga sério" },
+  { src: publicAsset("/brand/home-banner-01-keyboards.jpeg"), alt: "XOUD PLAY — precisão mecânica no seu setup" },
+  { src: publicAsset("/brand/home-banner-02-mouse-headset.jpeg"), alt: "XOUD PLAY — velocidade e áudio de elite" },
+  { src: publicAsset("/brand/home-banner-03-dualsense-rtx.jpeg"), alt: "XOUD PLAY — hardware real para quem joga sério" },
 ];
 
 export default function Home() {
@@ -34,7 +35,7 @@ export default function Home() {
     </section>
 
     <section className="container home-community"><div className="home-community-copy"><p className="home-community-eyebrow">Além da vitrine</p><h2>O jogo também acontece com a comunidade.</h2><p>Publique seus momentos, descubra novos criadores e encontre gente para jogar.</p><Link href="/feed" className="button button-white">Entrar na comunidade <ArrowRight size={16} /></Link></div><div className="home-community-links">{communityLinks.map(item => <Link href={item.href} className="home-community-card" key={item.title}><span>{item.icon}</span><div><strong>{item.title}</strong><small>{item.text}</small></div><ArrowRight size={15} /></Link>)}</div></section>
-  </main><footer className="site-footer"><div className="container footer-inner"><div><div className="footer-brand-lockup"><img className="brand-logo brand-logo-footer" src="/brand/xoudplay-logo-red.png" alt="" /><div className="brand-name footer-brand">XOUD <span>PLAY</span></div></div><p>Seu próximo universo gamer começa aqui.</p></div><div className="footer-links"><Link href="/marketplace">Marketplace</Link><Link href="/feed">Comunidade</Link><Link href="/terms">Termos</Link><Link href="/privacy">Privacidade</Link></div><span className="footer-legal">© 2026 XOUD PLAY</span></div></footer></div>;
+  </main><footer className="site-footer"><div className="container footer-inner"><div><div className="footer-brand-lockup"><img className="brand-logo brand-logo-footer" src={publicAsset("/brand/xoudplay-logo-red.png")} alt="" /><div className="brand-name footer-brand">XOUD <span>PLAY</span></div></div><p>Seu próximo universo gamer começa aqui.</p></div><div className="footer-links"><Link href="/marketplace">Marketplace</Link><Link href="/feed">Comunidade</Link><Link href="/terms">Termos</Link><Link href="/privacy">Privacidade</Link></div><span className="footer-legal">© 2026 XOUD PLAY</span></div></footer></div>;
 }
 
 function HomeBannerCarousel() {

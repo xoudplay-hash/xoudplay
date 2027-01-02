@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { publicAsset } from "@/lib/publicAsset";
 import { Link, useLocation } from "wouter";
 import { ArrowDownUp, ArrowRight, BadgeCheck, ChevronDown, Filter, Gamepad2, Heart, MessageCircle, Search, ShieldCheck, SlidersHorizontal, Sparkles, Store, X } from "lucide-react";
 import { toast } from "sonner";
@@ -65,7 +66,7 @@ export default function Marketplace() {
   };
 
   return <div className="app-shell"><SiteHeader /><main className={`marketplace-page ${isOffers ? "marketplace-offers-page" : ""}`}>
-    <section className="marketplace-banner"><img src="/brand/marketplace-top-banner.jpeg" alt="XOUD PLAY — tudo para o seu setup gamer" fetchPriority="high" /></section>
+    <section className="marketplace-banner"><img src={publicAsset("/brand/marketplace-top-banner.jpeg")} alt="XOUD PLAY — tudo para o seu setup gamer" fetchPriority="high" /></section>
 
     <section className={`marketplace-hero ${isOffers ? "offers-hero" : ""}`}><div className="container">
       <div className="breadcrumb"><Link href="/">Início</Link><span>/</span>{isOffers ? <><Link href="/marketplace">Marketplace</Link><span>/</span><strong>Ofertas</strong></> : <strong>Marketplace</strong>}</div>

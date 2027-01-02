@@ -1,27 +1,18 @@
-export const frameOverlayByToken: Record<string, string> = {
-  "frame-anime-naruto-kurama": "/frames/naruto-kurama-avatar.gif",
-  "frame-anime-kakashi-raikiri": "/frames/kakashi-raikiri-profile.gif",
-  "frame-anime-gaara-iron-sand": "/frames/gaara-iron-sand-profile.gif",
-  "frame-anime-sasuke-rinnegan": "/frames/sasuke-rinnegan-avatar.gif",
-  "frame-anime-minato-yellow-flash": "/frames/minato-yellow-flash-profile.gif",
-  "frame-anime-itachi-akatsuki": "/frames/itachi-akatsuki-profile.gif",
-  "frame-anime-madara-susanoo": "/frames/madara-susanoo-profile.gif",
-};
+import { publicAsset } from "@/lib/publicAsset";
 
-export const coverFrameOverlayByToken: Record<string, string> = {
-  "frame-anime-naruto-kurama": "/frames/naruto-kurama-cover.gif",
-  "frame-anime-kakashi-raikiri": "/frames/kakashi-raikiri-cover.gif",
-  "frame-anime-gaara-iron-sand": "/frames/gaara-iron-sand-cover.gif",
-  "frame-anime-sasuke-rinnegan": "/frames/sasuke-rinnegan-cover.gif",
-  "frame-anime-minato-yellow-flash": "/frames/minato-yellow-flash-cover.gif",
-  "frame-anime-itachi-akatsuki": "/frames/itachi-akatsuki-cover.gif",
-  "frame-anime-madara-susanoo": "/frames/madara-susanoo-cover.gif",
+export const frameOverlayByToken: Record<string, string> = {
+  "frame-anime-naruto-kurama": publicAsset("/frames/naruto-kurama-avatar.gif"),
+  "frame-anime-kakashi-raikiri": publicAsset("/frames/kakashi-raikiri-profile.gif"),
+  "frame-anime-gaara-iron-sand": publicAsset("/frames/gaara-iron-sand-profile.gif"),
+  "frame-anime-sasuke-rinnegan": publicAsset("/frames/sasuke-rinnegan-avatar.gif"),
+  "frame-anime-minato-yellow-flash": publicAsset("/frames/minato-yellow-flash-profile.gif"),
+  "frame-anime-itachi-akatsuki": publicAsset("/frames/itachi-akatsuki-profile.gif"),
+  "frame-anime-madara-susanoo": publicAsset("/frames/madara-susanoo-profile.gif"),
+  "frame-ranger-red-ruby": publicAsset("/frames/ranger-red-avatar.gif"),
+  "frame-ranger-blue-triceratops": publicAsset("/frames/ranger-blue-avatar.gif"),
+  "frame-ranger-white-tiger": publicAsset("/frames/ranger-white-avatar.gif"),
 };
 
 export function getFrameOverlay(cssToken?: string | null) {
   return cssToken ? frameOverlayByToken[cssToken] : undefined;
-}
-
-export function getCoverFrameOverlay(cssToken?: string | null) {
-  return cssToken ? coverFrameOverlayByToken[cssToken] : undefined;
 }

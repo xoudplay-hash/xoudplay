@@ -1,10 +1,10 @@
-# Kobbibox
+# XOUD PLAY
 
-A Kobbibox é uma plataforma full-stack em construção para descoberta, compra, venda e interação em torno de pets e itens digitais relacionados a experiências gamer. A primeira entrega estabelece uma fundação real para marketplace, comunidade, vendedores verificados e administração segura; não é um mockup estático.
+XOUD PLAY é uma plataforma gamer com marketplace, comunidade, perfis, mensagens e progressão. O código contém frontend e backend; recursos que dependem de integrações comerciais aparecem como pendentes até serem conectados e publicados.
 
 ## Arquitetura
 
-O projeto usa **React 19 + Vite + TypeScript** no cliente e **Express + tRPC 11** no servidor. As procedures tRPC são os contratos tipados entre a interface e o backend. O banco usa **Drizzle ORM** com MySQL/TiDB e a autenticação já está integrada ao Manus OAuth, com sessão em cookie seguro e fallback de token de preview gerenciado pelo runtime.
+O projeto usa **React 19 + Vite + TypeScript** no cliente e **Express + tRPC 11** no servidor. As procedures tRPC são os contratos tipados entre a interface e o backend. O banco usa **Drizzle ORM** com MySQL. O fluxo local de conta usa email, senha e códigos de confirmação enviados pelo Resend.
 
 A estrutura principal é:
 
@@ -12,7 +12,7 @@ A estrutura principal é:
 |---|---|
 | `client/src/pages` | Home, marketplace, feed, autenticação, seller e admin |
 | `client/src/components` | Componentes de navegação e UI reutilizáveis |
-| `client/src/index.css` | Tokens e sistema visual Kobbibox |
+| `client/src/index.css` | Tokens e sistema visual XOUD PLAY |
 | `server/routers.ts` | Procedures públicas, protegidas, seller e admin |
 | `server/db.ts` | Consultas e comandos Drizzle reutilizáveis |
 | `drizzle/schema.ts` | Modelo persistente inicial |
@@ -69,6 +69,21 @@ pnpm test        # Vitest
 pnpm build       # Vite + bundle Express
 pnpm dev         # servidor de desenvolvimento
 ```
+
+## Publicação full-stack
+
+GitHub Pages serve somente os arquivos estáticos e não executa o Express nem o endpoint `/api/trpc`. Para habilitar login, cadastro e dados persistentes, publique o projeto completo como um serviço Node.js e conecte um banco MySQL. O arquivo `railway.json` prepara build, inicialização, migrações versionadas e verificação de saúde para Railway.
+
+Configuração indicada para uma primeira publicação sem assinatura mensal:
+
+1. Conecte ao Railway o repositório GitHub que contém **todo este projeto** e publique o serviço Node.js.
+2. Adicione um serviço MySQL e configure `DATABASE_URL` no serviço XOUD PLAY como referência ao `MYSQL_URL` do banco.
+3. Configure `JWT_SECRET` com um segredo aleatório, `RESEND_API_KEY` e `EMAIL_FROM` com remetente verificado no Resend, e `APP_BASE_URL` com o domínio público do app.
+4. Aponte o domínio `xoudplay.com.br` para o serviço e confirme `/healthz` e `/api/trpc` no domínio final.
+
+O Railway Free inclui US$ 5 mensais em uso de recursos, sem taxa de assinatura ou cartão obrigatório; os serviços podem dormir quando inativos e param se o crédito mensal acabar. É adequado para validar a plataforma, mas não oferece disponibilidade contínua de produção. Veja [limites do plano gratuito](https://docs.railway.com/pricing/free-plan).
+
+Não use `.env.example` como arquivo de produção. Cadastre segredos no painel do provedor; nunca publique `.env` nem chaves do Resend.
 
 ## Banco e autenticação locais
 

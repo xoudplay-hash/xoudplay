@@ -1,17 +1,18 @@
 import { ArrowUpRight, Sparkles } from "lucide-react";
+import { publicAsset } from "@/lib/publicAsset";
 import { Link } from "wouter";
 
 const demoAds = [
-  { title: "Wooting 60HE+", category: "TECLADO MECÂNICO", maker: "WOOTING", image: "/ads/wooting-60he-plus.jpeg", url: "https://wooting.io/wooting-60he", tone: "wine" },
-  { title: "G PRO X SUPERLIGHT 2", category: "MOUSE GAMER", maker: "LOGITECH G", image: "/ads/logitech-g-pro-x-superlight-2.jpeg", url: "https://www.logitechg.com/en-us/products/gaming-mice/pro-x-superlight-2.html", tone: "crimson" },
-  { title: "Cloud III Wireless", category: "HEADSET GAMER", maker: "HYPERX", image: "/ads/hyperx-cloud-iii-wireless.jpeg", url: "https://hyperx.com/products/hyperx-cloud-iii-wireless-gaming-headset", tone: "scarlet" },
-  { title: "Odyssey OLED G8", category: "MONITOR GAMER", maker: "SAMSUNG", image: "/ads/samsung-odyssey-oled-g8.jpeg", url: "https://www.samsung.com/us/computing/monitors/gaming/", tone: "graphite" },
-  { title: "GeForce RTX 4090", category: "PLACA DE VÍDEO", maker: "NVIDIA", image: "/ads/nvidia-geforce-rtx-4090.jpeg", url: "https://www.nvidia.com/en-us/geforce/graphics-cards/40-series/rtx-4090/", tone: "wine" },
-  { title: "QuadCast S", category: "MICROFONE USB", maker: "HYPERX", image: "/ads/hyperx-quadcast-s.jpeg", url: "https://hyperx.com/products/hyperx-quadcast-s-usb-microphone", tone: "crimson" },
-  { title: "TITAN Evo", category: "CADEIRA GAMER", maker: "SECRET LAB", image: "/ads/secretlab-titan-evo.jpeg", url: "https://secretlab.co/products/titan-evo-2022", tone: "scarlet" },
-  { title: "Facecam Pro", category: "WEBCAM 4K", maker: "ELGATO", image: "/ads/elgato-facecam-pro.jpeg", url: "https://www.elgato.com/us/en/p/facecam-pro", tone: "graphite" },
-  { title: "Stream Deck MK.2", category: "CONTROLE DE STREAM", maker: "ELGATO", image: "/ads/elgato-stream-deck-mk2.jpeg", url: "https://www.elgato.com/us/en/p/stream-deck-mk2", tone: "wine" },
-  { title: "PlayStation 5 Pro", category: "CONSOLE", maker: "PLAYSTATION", image: "/ads/playstation-5-pro.jpeg", url: "https://www.playstation.com/en-us/ps5/ps5-pro/", tone: "crimson" },
+  { title: "Wooting 60HE+", category: "TECLADO MECÂNICO", maker: "WOOTING", image: publicAsset("/ads/wooting-60he-plus.jpeg"), url: "https://wooting.io/wooting-60he", tone: "wine" },
+  { title: "G PRO X SUPERLIGHT 2", category: "MOUSE GAMER", maker: "LOGITECH G", image: publicAsset("/ads/logitech-g-pro-x-superlight-2.jpeg"), url: "https://www.logitechg.com/en-us/products/gaming-mice/pro-x-superlight-2.html", tone: "crimson" },
+  { title: "Cloud III Wireless", category: "HEADSET GAMER", maker: "HYPERX", image: publicAsset("/ads/hyperx-cloud-iii-wireless.jpeg"), url: "https://hyperx.com/products/hyperx-cloud-iii-wireless-gaming-headset", tone: "scarlet" },
+  { title: "Odyssey OLED G8", category: "MONITOR GAMER", maker: "SAMSUNG", image: publicAsset("/ads/samsung-odyssey-oled-g8.jpeg"), url: "https://www.samsung.com/us/computing/monitors/gaming/", tone: "graphite" },
+  { title: "GeForce RTX 4090", category: "PLACA DE VÍDEO", maker: "NVIDIA", image: publicAsset("/ads/nvidia-geforce-rtx-4090.jpeg"), url: "https://www.nvidia.com/en-us/geforce/graphics-cards/40-series/rtx-4090/", tone: "wine" },
+  { title: "QuadCast S", category: "MICROFONE USB", maker: "HYPERX", image: publicAsset("/ads/hyperx-quadcast-s.jpeg"), url: "https://hyperx.com/products/hyperx-quadcast-s-usb-microphone", tone: "crimson" },
+  { title: "TITAN Evo", category: "CADEIRA GAMER", maker: "SECRET LAB", image: publicAsset("/ads/secretlab-titan-evo.jpeg"), url: "https://secretlab.co/products/titan-evo-2022", tone: "scarlet" },
+  { title: "Facecam Pro", category: "WEBCAM 4K", maker: "ELGATO", image: publicAsset("/ads/elgato-facecam-pro.jpeg"), url: "https://www.elgato.com/us/en/p/facecam-pro", tone: "graphite" },
+  { title: "Stream Deck MK.2", category: "CONTROLE DE STREAM", maker: "ELGATO", image: publicAsset("/ads/elgato-stream-deck-mk2.jpeg"), url: "https://www.elgato.com/us/en/p/stream-deck-mk2", tone: "wine" },
+  { title: "PlayStation 5 Pro", category: "CONSOLE", maker: "PLAYSTATION", image: publicAsset("/ads/playstation-5-pro.jpeg"), url: "https://www.playstation.com/en-us/ps5/ps5-pro/", tone: "crimson" },
 ];
 
 const featureProduct = {

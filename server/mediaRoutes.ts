@@ -16,9 +16,9 @@ export function registerMediaRoutes(app: Express) {
       const kind = req.params.kind === "cover" ? "cover" : req.params.kind === "avatar" ? "avatar" : null;
       if (!kind) return res.status(400).json({ message: "Tipo de imagem inválido." });
       const contentType = String(req.headers["content-type"] ?? "").split(";")[0].toLowerCase();
-      const isImage = new Set(["image/jpeg", "image/png", "image/webp"]).has(contentType);
+      const isImage = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]).has(contentType);
       const isVideo = new Set(["video/mp4", "video/webm", "video/quicktime"]).has(contentType);
-      if (!isImage && !(kind === "cover" && isVideo)) return res.status(415).json({ message: kind === "cover" ? "Use JPG, PNG, WebP, MP4, WebM ou MOV na capa." : "Use JPG, PNG ou WebP na foto de perfil." });
+      if (!isImage && !(kind === "cover" && isVideo)) return res.status(415).json({ message: kind === "cover" ? "Use JPG, PNG, GIF, WebP, MP4, WebM ou MOV na capa." : "Use JPG, PNG, GIF ou WebP na foto de perfil." });
       const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.from([]);
       const maxBytes = kind === "avatar" ? 5 * 1024 * 1024 : 30 * 1024 * 1024;
       if (bytes.length < 100) return res.status(400).json({ message: "O arquivo está vazio ou inválido." });

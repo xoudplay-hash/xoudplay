@@ -113,7 +113,7 @@ export async function getLocalUserByEmail(email: string) {
   return result[0];
 }
 
-export async function createLocalUser(input: { openId: string; name: string; email: string; passwordHash: string; birthDate: Date; guardianEmail: string | null }) {
+export async function createLocalUser(input: { openId: string; name: string; displayName: string; email: string; passwordHash: string; birthDate: Date; guardianEmail: string | null }) {
   const db = await getDb();
   if (!db) throw new Error("Banco local indisponível.");
   const inserted = await db.insert(users).values({
@@ -129,7 +129,7 @@ export async function createLocalUser(input: { openId: string; name: string; ema
   });
   const userId = Number((inserted as any)[0]?.insertId);
   if (!Number.isInteger(userId) || userId < 1) throw new Error("Não foi possível criar a conta local.");
-  await ensureProfileForUser(userId, input.name);
+  await ensureProfileForUser(userId, input.displayName);
   const persisted = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   return persisted[0];
 }
@@ -155,6 +155,23 @@ export async function getValidAccountActionToken(tokenHash: string, purpose: "em
     isNull(accountActionTokens.usedAt),
     gt(accountActionTokens.expiresAt, new Date()),
   )).limit(1);
+  return rows[0];
+}
+
+export async function getAccountActionTokenByHash(tokenHash: string, purpose: "email_verification" | "guardian_consent" | "password_reset") {
+  const db = await getDb();
+  if (!db) throw new Error("Banco local indisponível.");
+  const rows = await db.select().from(accountActionTokens).where(and(
+    eq(accountActionTokens.tokenHash, tokenHash),
+    eq(accountActionTokens.purpose, purpose),
+  )).limit(1);
+  return rows[0];
+}
+
+export async function getLocalUserActivationStatus(userId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Banco local indisponível.");
+  const rows = await db.select({ emailVerifiedAt: users.emailVerifiedAt, accountStatus: users.accountStatus }).from(users).where(eq(users.id, userId)).limit(1);
   return rows[0];
 }
 
@@ -360,8 +377,10 @@ export async function listPosts(limit: number, offset: number, viewerId?: number
       username: profiles.username,
       avatarUrl: profiles.avatarUrl,
       sellerVerified: sellerProfiles.isVerified,
+      sellerLevel: sql<number>`least(100, greatest(1, floor(coalesce((select coalesce(sum(${sellerXpEvents.xp}), 0) from ${sellerXpEvents} where ${sellerXpEvents.sellerId} = ${posts.authorId}), 0) / 100) + 1))`,
       likeCount: sql<number>`(select count(*) from postLikes where postLikes.postId = ${posts.id})`,
       likedByViewer: viewerId ? sql<boolean>`exists (select 1 from postLikes viewerLike where viewerLike.postId = ${posts.id} and viewerLike.userId = ${viewerId})` : sql<boolean>`false`,
+      savedByViewer: viewerId ? sql<boolean>`exists (select 1 from savedPosts viewerSave where viewerSave.postId = ${posts.id} and viewerSave.userId = ${viewerId})` : sql<boolean>`false`,
     })
     .from(posts)
     .leftJoin(users, eq(posts.authorId, users.id))
@@ -708,7 +727,7 @@ export async function getPublicProfileByUsername(username: string, viewerId?: nu
   return { ...rows[0], sellerXp, sellerProgress: rows[0].sellerVerified && rows[0].sellerStatus === "approved" ? getSellerLevel(sellerXp) : null, badges, frames, influencer: influencer[0] ?? null, followerCount: Number(followerRows[0]?.count ?? 0), followingCount: Number(followingRows[0]?.count ?? 0), postCount: Number(postRows[0]?.count ?? 0), isFollowing, isFollowedByViewer, canMessage: Boolean(viewerId && viewerId !== rows[0].userId && ((isFollowing && isFollowedByViewer) || (rows[0].sellerVerified && rows[0].sellerStatus === "approved"))) };
 }
 
-export async function updateProfile(input: { userId: number; username?: string; displayName?: string; iconKey?: string; bio?: string; websiteUrl?: string; avatarUrl?: string; coverUrl?: string }) {
+export async function updateProfile(input: { userId: number; username?: string; displayName?: string; iconKey?: string; bio?: string; websiteUrl?: string; avatarUrl?: string | null; coverUrl?: string | null; coverMediaType?: "image" | "video" }) {
   const db = await getDb();
   if (!db) throw new Error("Database unavailable");
   const current = await db.select().from(profiles).where(eq(profiles.userId, input.userId)).limit(1);
@@ -730,7 +749,7 @@ export async function updateProfile(input: { userId: number; username?: string; 
     patch.websiteUrl = website || null;
   }
   if (input.avatarUrl !== undefined) patch.avatarUrl = input.avatarUrl;
-  if (input.coverUrl !== undefined) patch.coverUrl = input.coverUrl;
+  if (input.coverUrl !== undefined) { patch.coverUrl = input.coverUrl; patch.coverMediaType = input.coverMediaType ?? "image"; }
   if (input.iconKey !== undefined) {
     const icon = PROFILE_ICONS.find(item => item.key === input.iconKey);
     if (!icon) throw new Error("Ícone de perfil indisponível");
@@ -944,13 +963,16 @@ async function ensureIdentityCatalog(db: NonNullable<Awaited<ReturnType<typeof g
     { key: "subscriber-ultra", name: "XOUD PLAY Ultra", category: "subscriber" as const, rarity: "epic" as const, description: "Violeta, magenta e partículas holográficas.", cssToken: "frame-subscriber-ultra", requiredLevel: null, requiredPlan: "kobbi_ultra", active: true },
     { key: "subscriber-ultra-max", name: "XOUD PLAY Ultra Max", category: "subscriber" as const, rarity: "legendary" as const, description: "O acabamento máximo com ouro e coroa XOUD PLAY.", cssToken: "frame-subscriber-ultra-max", requiredLevel: null, requiredPlan: "kobbi_ultra_max", active: true },
     { key: "influencer-official", name: "Influenciador Oficial", category: "influencer" as const, rarity: "exclusive" as const, description: "Moldura oficial animada para criadores reconhecidos.", cssToken: "frame-influencer-official", requiredLevel: null, requiredPlan: null, active: true },
-    { key: "anime-naruto-kurama", name: "Naruto · Modo Kurama", category: "special" as const, rarity: "common" as const, description: "Chamas de Kurama em movimento para avatar e capa.", cssToken: "frame-anime-naruto-kurama", requiredLevel: 1, requiredPlan: null, active: true },
-    { key: "anime-kakashi-raikiri", name: "Kakashi · Raikiri", category: "special" as const, rarity: "rare" as const, description: "Eletricidade azul animada em duas molduras combinadas.", cssToken: "frame-anime-kakashi-raikiri", requiredLevel: 2, requiredPlan: null, active: true },
-    { key: "anime-gaara-iron-sand", name: "Gaara · Areia de Ferro", category: "special" as const, rarity: "rare" as const, description: "Areia dourada e selo vermelho para avatar e capa.", cssToken: "frame-anime-gaara-iron-sand", requiredLevel: 3, requiredPlan: null, active: true },
-    { key: "anime-sasuke-rinnegan", name: "Sasuke · Rinnegan", category: "special" as const, rarity: "epic" as const, description: "Chidori e aura violeta em uma moldura animada dupla.", cssToken: "frame-anime-sasuke-rinnegan", requiredLevel: 4, requiredPlan: null, active: true },
-    { key: "anime-minato-yellow-flash", name: "Minato · Relâmpago Amarelo", category: "special" as const, rarity: "epic" as const, description: "Relâmpagos dourados com acabamento de Hokage.", cssToken: "frame-anime-minato-yellow-flash", requiredLevel: 5, requiredPlan: null, active: true },
-    { key: "anime-itachi-akatsuki", name: "Itachi · Corvos da Akatsuki", category: "special" as const, rarity: "legendary" as const, description: "Corvos e nuvens da Akatsuki em uma moldura lendária.", cssToken: "frame-anime-itachi-akatsuki", requiredLevel: 6, requiredPlan: null, active: true },
-    { key: "anime-madara-susanoo", name: "Madara · Susanoo Perfeito", category: "special" as const, rarity: "exclusive" as const, description: "Susanoo animado para os níveis mais altos da comunidade.", cssToken: "frame-anime-madara-susanoo", requiredLevel: 7, requiredPlan: null, active: true },
+    { key: "anime-naruto-kurama", name: "Naruto · Modo Kurama", category: "special" as const, rarity: "common" as const, description: "Aro de avatar com chamas de Kurama.", cssToken: "frame-anime-naruto-kurama", requiredLevel: 1, requiredPlan: null, active: true },
+    { key: "anime-kakashi-raikiri", name: "Kakashi · Raikiri", category: "special" as const, rarity: "rare" as const, description: "Aro circular elétrico para a foto de perfil.", cssToken: "frame-anime-kakashi-raikiri", requiredLevel: 2, requiredPlan: null, active: true },
+    { key: "anime-gaara-iron-sand", name: "Gaara · Areia de Ferro", category: "special" as const, rarity: "rare" as const, description: "Aro circular com areia dourada para a foto de perfil.", cssToken: "frame-anime-gaara-iron-sand", requiredLevel: 3, requiredPlan: null, active: true },
+    { key: "anime-sasuke-rinnegan", name: "Sasuke · Rinnegan", category: "special" as const, rarity: "epic" as const, description: "Aro de avatar com Chidori violeta.", cssToken: "frame-anime-sasuke-rinnegan", requiredLevel: 4, requiredPlan: null, active: true },
+    { key: "anime-minato-yellow-flash", name: "Minato · Relâmpago Amarelo", category: "special" as const, rarity: "epic" as const, description: "Aro de avatar com relâmpagos dourados e tela animada.", cssToken: "frame-anime-minato-yellow-flash", requiredLevel: 5, requiredPlan: null, active: true },
+    { key: "anime-itachi-akatsuki", name: "Itachi · Corvos da Akatsuki", category: "special" as const, rarity: "legendary" as const, description: "Aro circular com corvos para a foto de perfil.", cssToken: "frame-anime-itachi-akatsuki", requiredLevel: 6, requiredPlan: null, active: true },
+    { key: "anime-madara-susanoo", name: "Madara · Susanoo Perfeito", category: "special" as const, rarity: "exclusive" as const, description: "Aro de avatar com Susanoo e moldura animada no perfil.", cssToken: "frame-anime-madara-susanoo", requiredLevel: 7, requiredPlan: null, active: true },
+    { key: "ranger-red-ruby", name: "Ranger Vermelho · Morfagem Rubra", category: "special" as const, rarity: "rare" as const, description: "Aro rubro animado para a foto de perfil.", cssToken: "frame-ranger-red-ruby", requiredLevel: 8, requiredPlan: null, active: true },
+    { key: "ranger-blue-triceratops", name: "Ranger Azul · Triceratops Elétrico", category: "special" as const, rarity: "epic" as const, description: "Aro azul elétrico animado para a foto de perfil.", cssToken: "frame-ranger-blue-triceratops", requiredLevel: 9, requiredPlan: null, active: true },
+    { key: "ranger-white-tiger", name: "Ranger Branco · Tigre Branco", category: "special" as const, rarity: "legendary" as const, description: "Aro branco e dourado animado para a foto de perfil.", cssToken: "frame-ranger-white-tiger", requiredLevel: 10, requiredPlan: null, active: true },
     { key: "monthly-buyer-top-1", name: "Top Comprador · 1º lugar", category: "special" as const, rarity: "exclusive" as const, description: "Reconhecimento mensal para o primeiro lugar em compras concluídas.", cssToken: "frame-monthly-buyer-gold", requiredLevel: null, requiredPlan: null, active: true },
     { key: "monthly-buyer-top-3", name: "Top Comprador · Top 3", category: "special" as const, rarity: "legendary" as const, description: "Moldura mensal para os três maiores compradores.", cssToken: "frame-monthly-buyer-silver", requiredLevel: null, requiredPlan: null, active: true },
     { key: "monthly-seller-top-1", name: "Top Vendedor · 1º lugar", category: "special" as const, rarity: "exclusive" as const, description: "Reconhecimento mensal para o primeiro lugar em vendas verificadas.", cssToken: "frame-monthly-seller-gold", requiredLevel: null, requiredPlan: null, active: true },

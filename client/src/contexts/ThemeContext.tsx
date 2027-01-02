@@ -23,8 +23,11 @@ export function ThemeProvider({
 }: ThemeProviderProps) {
   const [theme, setTheme] = useState<Theme>(() => {
     if (switchable) {
-      const stored = localStorage.getItem("theme");
-      return (stored as Theme) || defaultTheme;
+      const stored = localStorage.getItem("xoudplay-theme");
+      if (stored === "light" || stored === "dark") return stored;
+      // Older builds stored their light default as if it were a user choice.
+      // Keep a saved dark preference, but let this new red theme become the default.
+      return localStorage.getItem("theme") === "dark" ? "dark" : defaultTheme;
     }
     return defaultTheme;
   });
@@ -38,7 +41,7 @@ export function ThemeProvider({
     }
 
     if (switchable) {
-      localStorage.setItem("theme", theme);
+      localStorage.setItem("xoudplay-theme", theme);
     }
   }, [theme, switchable]);
 
