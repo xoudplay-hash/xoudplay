@@ -27,6 +27,8 @@ import {
   removeShoppingCartItem,
   updateShoppingCartItem,
   getAdminStats,
+  getAdminReports,
+  reviewReport,
   getIdentityDashboard,
   getMonthlyRankings,
   getLocalUserByEmail,
@@ -360,6 +362,8 @@ export const appRouter = router({
   }),
   admin: router({
     dashboard: adminProcedure.query(() => getAdminStats()),
+    reports: adminProcedure.query(() => getAdminReports()),
+    reviewReport: adminProcedure.input(z.object({ reportId: z.number().int().positive(), status: z.enum(["under_review", "resolved", "dismissed"]), reason: z.string().trim().max(1000).optional() })).mutation(({ ctx, input }) => reviewReport({ actorId: ctx.user.id, ...input })),
     grantInfluencer: adminProcedure.input(z.object({ userId: z.number().int().positive(), category: z.string().trim().min(2).max(50).default("official") })).mutation(({ ctx, input }) => adminGrantInfluencer({ actorId: ctx.user.id, ...input })),
     revokeInfluencer: adminProcedure.input(z.object({ userId: z.number().int().positive() })).mutation(({ ctx, input }) => adminRevokeInfluencer(ctx.user.id, input.userId)),
     grantOfficialBadge: adminProcedure.input(z.object({ userId: z.number().int().positive(), category: z.enum(["influencer", "company"]), label: z.string().trim().min(3).max(120) })).mutation(({ ctx, input }) => adminGrantOfficialBadge({ actorId: ctx.user.id, ...input })),
