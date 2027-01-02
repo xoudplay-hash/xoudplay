@@ -40,7 +40,7 @@ queryClient.getMutationCache().subscribe(event => {
 const trpcClient = trpc.createClient({
   links: [
     httpBatchLink({
-      url: `${import.meta.env.VITE_API_URL?.replace(/\/+$/, "") ?? ""}/api/trpc`,
+      url: `${(import.meta.env.VITE_API_URL || "https://xoudplay-staging.onrender.com").replace(/\/+$/, "")}/api/trpc`,
       transformer: superjson,
       headers: () => ({}),
       fetch(input, init) {
