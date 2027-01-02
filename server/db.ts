@@ -708,7 +708,28 @@ export async function getAdminStats() {
   const userCount = await db.select({ count: sql<number>`count(*)` }).from(users);
   const sellerCount = await db.select({ count: sql<number>`count(*)` }).from(sellerProfiles).where(eq(sellerProfiles.verificationStatus, "under_review"));
   const productCount = await db.select({ count: sql<number>`count(*)` }).from(products).where(eq(products.status, "pending_review"));
-  return { users: Number(userCount[0]?.count ?? 0), sellersPending: Number(sellerCount[0]?.count ?? 0), productsReview: Number(productCount[0]?.count ?? 0), reportsOpen: 0 };
+  const reportCount = await db.select({ count: sql<number>`count(*)` }).from(reports).where(or(eq(reports.status, "open"), eq(reports.status, "under_review")));
+  return { users: Number(userCount[0]?.count ?? 0), sellersPending: Number(sellerCount[0]?.count ?? 0), productsReview: Number(productCount[0]?.count ?? 0), reportsOpen: Number(reportCount[0]?.count ?? 0) };
+}
+
+export async function getAdminReports() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select({ id: reports.id, reporterId: reports.reporterId, reporterName: users.name, targetType: reports.targetType, targetId: reports.targetId, reason: reports.reason, details: reports.details, status: reports.status, createdAt: reports.createdAt })
+    .from(reports).innerJoin(users, eq(reports.reporterId, users.id))
+    .where(or(eq(reports.status, "open"), eq(reports.status, "under_review")))
+    .orderBy(asc(reports.createdAt)).limit(100);
+}
+
+export async function reviewReport(input: { actorId: number; reportId: number; status: "under_review" | "resolved" | "dismissed"; reason?: string }) {
+  const db = await getDb();
+  if (!db) throw new Error("Database unavailable");
+  const [report] = await db.select({ id: reports.id, status: reports.status }).from(reports).where(eq(reports.id, input.reportId)).limit(1);
+  if (!report) throw new Error("Denúncia não encontrada.");
+  if (report.status === "resolved" || report.status === "dismissed") throw new Error("Esta denúncia já foi encerrada.");
+  await db.update(reports).set({ status: input.status }).where(eq(reports.id, input.reportId));
+  await db.insert(auditLogs).values({ actorId: input.actorId, action: `report_${input.status}`, targetType: "report", targetId: input.reportId, reason: input.reason?.trim() || null });
+  return { success: true };
 }
 
 export async function writeAuditLog(input: { actorId?: number; action: string; targetType?: string; targetId?: number; reason?: string }) {
